@@ -8,7 +8,7 @@ import { mfaState, verifyCode, type Factor } from "@/lib/supabase/mfa";
 /** Six-digit code input: digits only, one-time-code autofill. */
 export function CodeInput({ id, value, onChange, autoFocus }: { id?: string; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
   return <Input id={id} value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code"
-    maxLength={6} className="num w-40 text-center text-[18px] tracking-[0.3em]" placeholder="000000" autoFocus={autoFocus} aria-label="Authentication code" />;
+    maxLength={6} className="num w-40 text-center text-[18px] tracking-[0.3em]" placeholder="000000" autoFocus={autoFocus} aria-label={id ? undefined : "Authentication code"} />;
 }
 
 /**

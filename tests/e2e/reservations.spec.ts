@@ -89,7 +89,7 @@ test("offline reservation survives restart and a lost reply, blocks other sales,
   await page.getByRole("button", { name: /Reserved orders/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Add" }).click();
   await expect(page.getByTestId("cart-line")).toHaveCount(2);
-  await expect(page.getByText("reserved order")).toBeVisible();
+  await expect(page.getByText("reserved order", { exact: true })).toBeVisible();
   await expect(page.getByText("Reserved for other customers")).toBeHidden();
   await expect(page.getByTestId("cart-total")).toHaveText("₹500.00");
   await page.getByRole("button", { name: "Pay (F9)" }).click();
