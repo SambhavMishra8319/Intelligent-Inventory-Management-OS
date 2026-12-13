@@ -43,11 +43,13 @@ export async function signInOnline(email: string, password: string): Promise<Use
 export function friendlyError(e: unknown): string {
   const m = (e as { message?: string })?.message ?? String(e);
   const map: Record<string, string> = {
-    permission_denied: "You do not have permission for this.", mfa_required: "This action needs two-factor verification.",
+    permission_denied: "You do not have permission for this.", mfa_required: "This needs two-factor sign-in: set it up under Settings → Two-factor sign-in, then sign in again with your code.",
     already_member_of_an_organization: "This account already belongs to a shop organization.",
     user_not_found: "No account with that email. Create the user first.", cannot_remove_last_owner: "The last Owner cannot be removed.",
     only_owner_grants_owner: "Only an Owner can grant the Owner role.", device_not_active: "This device is not active.",
     reason_required: "Please give a reason.", "Failed to fetch": "No connection to the server.",
+    use_own_mfa_settings: "Change your own two-factor sign-in under Settings → Two-factor sign-in.",
+    only_owner_resets_owner: "Only an Owner can reset an Owner's two-factor sign-in.",
   };
   for (const [k, v] of Object.entries(map)) if (m.includes(k)) return v;
   return m;

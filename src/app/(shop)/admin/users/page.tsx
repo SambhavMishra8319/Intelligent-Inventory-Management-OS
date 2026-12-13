@@ -19,7 +19,9 @@ export default function UsersPage() {
 function Users({ s }: { s: UserSession }) {
   const { device } = useShop();
   const org = device.organizationId;
-  const [data, setData] = useState<{ members: Member[]; profiles: Map<string, { full_name: string; email: string }>; roles: Role[]; urs: UserRole[] } | null>(null);
+  const [data, setData] = useState<{ members: Member[]; profiles: Map<string, { full_name: string; email: string }>; roles: Role[]; urs: UserRole[];
+    mfa: Map<string, boolean> | null; mfaErr: string | null } | null>(null);
+  const [resetFor, setResetFor] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [add, setAdd] = useState(false);
   const load = useCallback(async () => {
@@ -28,7 +30,10 @@ function Users({ s }: { s: UserSession }) {
       s.client.from("user_roles").select("id,user_id,role_id,shop_id,discount_limit_pct,approval_limit").eq("organization_id", org)]);
     const e = m.error ?? p.error ?? r.error ?? ur.error;
     if (e) { setErr(friendlyError(e)); return; }
-    setData({ members: m.data as Member[], profiles: new Map((p.data ?? []).map((x) => [x.id, x])), roles: r.data as Role[], urs: ur.data as UserRole[] });
+    const mf = await s.client.rpc("member_mfa_status", { p_org: org });
+    setData({ members: m.data as Member[], profiles: new Map((p.data ?? []).map((x) => [x.id, x])), roles: r.data as Role[], urs: ur.data as UserRole[],
+      mfa: mf.error ? null : new Map((mf.data as { user_id: string; enrolled: boolean }[]).map((x) => [x.user_id, x.enrolled])),
+      mfaErr: mf.error ? friendlyError(mf.error) : null });
   }, [s, org]);
   useEffect(() => { void load(); }, [load]);
   const rpc = async (fn: string, args: Record<string, unknown>, ok: string) => {
@@ -41,7 +46,8 @@ function Users({ s }: { s: UserSession }) {
     <>
       <div className="mb-3 flex justify-end"><Button variant="primary" onClick={() => setAdd(true)}><Plus className="size-4" />Add staff member</Button></div>
       <Card pad={false}>
-        <Table head={["Person", "Status", "Roles", ""]}>
+        {data.mfaErr && <div className="p-3"><Notice tone="low">{data.mfaErr}</Notice></div>}
+        <Table head={["Person", "Status", "Two-factor", "Roles", ""]}>
           {data.members.map((m) => {
             const p = data.profiles.get(m.user_id);
             const mine = data.urs.filter((u) => u.user_id === m.user_id);
@@ -49,6 +55,8 @@ function Users({ s }: { s: UserSession }) {
               <tr key={m.id}>
                 <td><p className="font-medium">{p?.full_name}</p><p className="text-[12px] text-muted">{p?.email}</p></td>
                 <td><Badge tone={m.status === "active" ? "ok" : "critical"}>{m.status}</Badge></td>
+                <td data-testid="member-mfa">{data.mfa?.get(m.user_id) ? <><Badge tone="ok">on</Badge>{m.user_id !== s.userId &&
+                  <button className="ml-2 text-[13px] text-critical hover:underline" onClick={() => setResetFor(m.user_id)}>reset</button>}</> : <Badge>off</Badge>}</td>
                 <td><ul className="flex flex-col gap-1">{mine.map((u) => <li key={u.id} className="flex flex-wrap items-center gap-2 text-[13px]">
                   <Badge tone="info">{data.roles.find((r) => r.id === u.role_id)?.name}</Badge>
                   <span className="text-muted">discount ≤ {u.discount_limit_pct}% · approves ≤ ₹{u.approval_limit}{u.shop_id ? " · this shop only" : ""}</span>
@@ -63,6 +71,7 @@ function Users({ s }: { s: UserSession }) {
           })}
         </Table>
       </Card>
+      {resetFor && <ResetMfa s={s} org={org} name={data.profiles.get(resetFor)?.full_name ?? ""} userId={resetFor} onClose={() => setResetFor(null)} onDone={load} />}
       {add && <AddStaff s={s} roles={data.roles} onClose={() => setAdd(false)} onDone={load} />}
     </>
   );
@@ -110,6 +119,30 @@ function AddStaff({ s, roles, onClose, onDone }: { s: UserSession; roles: Role[]
         <Field label="Role">{(i) => <Select id={i} value={f.roleId} onChange={(e) => setF({ ...f, roleId: e.target.value })}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>}</Field>
       </div>
       {err && <p className="mt-3 text-[13px] text-critical">{err}</p>}
+    </Modal>
+  );
+}
+
+/** Lost phone: removes another person's authenticators after the database authorizes and records it (D39). */
+function ResetMfa({ s, org, userId, name, onClose, onDone }: { s: UserSession; org: string; userId: string; name: string; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <Modal open onClose={onClose} title={`Reset two-factor sign-in for ${name}`} footer={<><Button onClick={onClose}>Cancel</Button>
+      <Button variant="danger" busy={busy} disabled={!reason.trim()} onClick={async () => {
+        setBusy(true); setErr(null);
+        try {
+          const token = (await s.client.auth.getSession()).data.session?.access_token;
+          const res = await fetch("/api/admin/mfa-reset", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+            body: JSON.stringify({ orgId: org, userId, reason }) });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(j.error ?? "Reset failed");
+          toast.ok(`Reset. ${name} can set up two-factor sign-in again.`); onClose(); onDone();
+        } catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
+      }}>Reset</Button></>}>
+      <p className="mb-3 text-[13px]">Use this only when {name} has lost every authenticator. Confirm who they are first (in person or by a known phone number). Their authenticators are removed and the reset is recorded with your name and reason.</p>
+      <Field label="Reason" error={err}>{(id) => <Input id={id} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoFocus />}</Field>
     </Modal>
   );
 }

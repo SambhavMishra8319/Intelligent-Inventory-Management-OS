@@ -7,8 +7,10 @@ import { useApp, requestPersistence } from "@/components/app";
 import { friendlyError, signInOnline, memoryClient, deviceClient, type UserSession } from "@/lib/supabase/browser";
 import { registryDb, shopDb } from "@/offline/db";
 import { setPin, validPin } from "@/offline/pin";
+import { mfaState, needsStepUp } from "@/lib/supabase/mfa";
+import { MfaChallenge } from "@/components/mfa";
 
-type Step = "signin" | "org" | "device" | "pin" | "done";
+type Step = "signin" | "mfa" | "org" | "device" | "pin" | "done";
 
 /** Online setup: sign in, create or choose the organization and shop, register this device, set a PIN. */
 export default function SetupPage() {
@@ -55,9 +57,12 @@ export default function SetupPage() {
             const { error } = await c.auth.signUp({ email, password, options: { data: { full_name: fullName } } });
             if (error) throw error;
           }
-          await afterSignIn(await signInOnline(email, password));
+          const sess = await signInOnline(email, password);
+          if (needsStepUp(await mfaState(sess.client))) { setS(sess); setStep("mfa"); } else await afterSignIn(sess);
         } catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
       }} />}
+      {step === "mfa" && s && <MfaChallenge client={s.client} onDone={() => void afterSignIn(s)}
+        onCancel={() => { void s.client.auth.signOut({ scope: "local" }); setS(null); setStep("signin"); }} />}
       {step === "org" && s && <OrgForm busy={busy} onSubmit={async (org, code, shop) => {
         setBusy(true); setErr(null);
         try {

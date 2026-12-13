@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
-import { KeyRound, Shield, Wallet, RefreshCw, LifeBuoy } from "lucide-react";
+import { KeyRound, Shield, ShieldCheck, Wallet, RefreshCw, LifeBuoy } from "lucide-react";
 import { useCan, useMeta, useShop, requestPersistence } from "@/components/app";
 import { Badge, Button, Card, ConfirmButton, Field, Input, Notice, PageHeader, Select, toast } from "@/components/ui";
 import { useShopInfo } from "@/modules/data";
@@ -52,6 +52,9 @@ export default function SettingsPage() {
           {can("org.manage") && <TaxForm current={tax ?? null} onSave={async (f) => { await commit({ type: "shop_tax_profile.set", payload: { fields: f }, summary: "Tax registration",
             rows: tax ? [{ entity: "shop_tax_profiles", row: { ...tax, ...f } }] : [] }); toast.ok("Saved on this device."); }} />}
         </Card>
+        <Card title="Two-factor sign-in" actions={<ShieldCheck className="size-4 text-muted" />}>
+          <p className="mb-2 text-[13px] text-muted">An authenticator-app code for your online sign-in (administration, cost sync). Strongly recommended for Owners and Admins.</p>
+          <Link className="text-primary hover:underline" href="/settings/security">Set up or change two-factor sign-in (online)</Link></Card>
         {can("cost.view") && <Card title="Cost data" actions={<Wallet className="size-4 text-muted" />}><Link className="text-primary hover:underline" href="/settings/vault">Lock / unlock encrypted cost data</Link></Card>}
         {(can("users.manage") || can("device.manage") || can("conflict.resolve")) && <Card title="Administration" actions={<KeyRound className="size-4 text-muted" />}>
           <Link className="text-primary hover:underline" href="/admin">Users, devices, reviews and reconciliation (online)</Link></Card>}
