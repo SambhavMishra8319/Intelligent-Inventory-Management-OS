@@ -1,0 +1,48 @@
+{
+  "name": "smart-shop-os-dependency-check",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@supabase/supabase-js": "2.119.2",
+    "@supabase/ssr": "0.12.7",
+    "dexie": "4.4.7",
+    "dexie-react-hooks": "4.4.0",
+    "serwist": "9.6.0",
+    "@serwist/turbopack": "9.6.0",
+    "react-hook-form": "7.92.0",
+    "zod": "4.6.7",
+    "@hookform/resolvers": "7.0.9",
+    "@tanstack/react-query": "5.108.4",
+    "recharts": "3.11.2",
+    "react-is": "19.3.1",
+    "@zxing/browser": "0.2.1",
+    "@zxing/library": "0.23.0",
+    "qrcode": "1.5.4",
+    "lucide-react": "1.83.0"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "eslint": "10.16.0",
+    "tailwindcss": "4.3.5",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/node": "24.19.4",
+    "@types/qrcode": "1.5.6",
+    "vitest": "5.1.2",
+    "fake-indexeddb": "6.2.8",
+    "@playwright/test": "1.65.1",
+    "supabase": "3.4.0",
+    "shadcn": "4.23.1",
+    "esbuild": "0.28.2",
+    "typescript-eslint": "8.74.0",
+    "@next/eslint-plugin-next": "16.4.6",
+    "eslint-plugin-react-hooks": "7.1.1"
+  },
+  "packageManager": "npm@11.21.3"
+}
