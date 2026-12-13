@@ -287,3 +287,19 @@ describe("local schema upgrade with pending operations (MIG-1)", () => {
     await Dexie.delete(name);
   });
 });
+
+describe("resubmission", () => {
+  it("a superseding operation does not depend on the operation it replaces", async () => {
+    const { shopDb } = await import("@/offline/db");
+    const { commit } = await import("@/offline/commands");
+    const db = shopDb("00000000-0000-7000-8000-0000000000aa");
+    const s = { orgId: "o", shopId: "s", deviceId: "d", seriesCode: "A", userId: "u" };
+    const documentId = "01890000-0000-7000-8000-000000000001";
+    const first = await commit(db, s, { type: "stock.out", payload: { documentId, reason: "x", lines: [] }, summary: "first" });
+    await db.outbox.where("opId").equals(first.opId).modify({ status: "failed" });
+    const second = await commit(db, s, { type: "stock.out", payload: { documentId, reason: "x", lines: [] }, summary: "second", supersedes: first.opId });
+    expect(second.envelope.dependsOn).not.toContain(first.opId);
+    expect(second.envelope.supersedes).toBe(first.opId);
+    db.close();
+  });
+});

@@ -38,7 +38,14 @@ export function SyncIndicator() {
   const lastSyncAt = useMeta<string | null>("lastSyncAt", null);
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 30_000); return () => clearInterval(i); }, []);
-  const offline = sync.lastReport?.offline;
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const up = () => setOnline(navigator.onLine);
+    up();
+    window.addEventListener("online", up); window.addEventListener("offline", up);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", up); };
+  }, []);
+  const offline = !online || (!sync.running && sync.lastReport?.offline);
   const attention = failed > 0 || openConflicts > 0;
   const state = sync.running ? "Syncing" : attention ? "Needs attention" : offline ? "Offline" : pending > 0 ? "Pending" : "Synced";
   const Icon = sync.running ? Loader2 : attention ? AlertTriangle : offline ? CloudOff : pending > 0 ? RefreshCw : CheckCircle2;
@@ -113,6 +120,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Link href="/sync" className="underline">Open Sync Centre</Link>
           </div>
         )}
+        <UpdateBanner />
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-3 pb-24 md:p-6">{children}</main>
         <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-panel md:hidden" aria-label="Quick">
           {[{ href: "/", label: "Home", icon: Home }, { href: "/scan", label: "Scan", icon: ScanLine }, { href: "/stock", label: "Stock", icon: Boxes },
@@ -125,6 +133,32 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
       </div>
       <Toaster />
+    </div>
+  );
+}
+
+/**
+ * A new app version installs in the background and waits (it never takes over mid-task). The user applies it when
+ * ready. Saved work is in IndexedDB, not in the app files, so pending operations survive the update.
+ */
+function UpdateBanner() {
+  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    let reg: ServiceWorkerRegistration | undefined;
+    const check = () => { if (reg?.waiting && navigator.serviceWorker.controller) setWaiting(reg.waiting); };
+    const onFound = () => reg?.installing?.addEventListener("statechange", check);
+    void navigator.serviceWorker.getRegistration("/").then((r) => { reg = r; check(); r?.addEventListener("updatefound", onFound); void r?.update().catch(() => {}); });
+    return () => reg?.removeEventListener("updatefound", onFound);
+  }, []);
+  if (!waiting) return null;
+  return (
+    <div className="flex items-center gap-3 border-b border-line bg-primary-soft px-4 py-1.5 text-[13px]" role="status" data-testid="update-ready">
+      A new version of the app is ready. Your saved work is kept.
+      <button className="font-medium text-primary underline" onClick={() => {
+        navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
+        waiting.postMessage({ type: "SKIP_WAITING" });
+      }}>Update now</button>
     </div>
   );
 }

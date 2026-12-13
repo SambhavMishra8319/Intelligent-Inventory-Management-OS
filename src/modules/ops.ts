@@ -174,6 +174,7 @@ export function saleComplete(p: { seriesCode: string; actor: string; customerId:
   const paid = fromUnits(p.payments.filter((x) => x.method !== "credit").reduce((t, x) => t + toUnits(x.amount), 0n));
   const credit = fromUnits(p.payments.filter((x) => x.method === "credit").reduce((t, x) => t + toUnits(x.amount), 0n));
   const at = now();
+  const paymentIds = p.payments.map(() => uuidv7());   // stable: rows may be read more than once
   const payloadLines = lines.map(({ _gross, ...l }) => { void _gross; return l; });
   const input: CommitInput = {
     type: "sale.complete",
@@ -199,7 +200,7 @@ export function saleComplete(p: { seriesCode: string; actor: string; customerId:
     ...lines.map((l, i) => ({ entity: "sale_items", row: { id: l.id, sale_id: saleId, line_no: i + 1, variant_id: l.variantId, batch_id: l.batchId,
       location_id: l.locationId, name: l.name, sku: l.sku, hsn_code: l.hsn, qty: l.qty, qty_returned: "0", unit_price: l.unitPrice, discount: l.discount,
       taxable_value: l.taxableValue, tax_rate: l.taxRate, tax_amount: l.taxAmount, line_total: l.lineTotal } as Row })),
-    ...p.payments.map((x) => ({ entity: "sale_payments", row: { id: uuidv7(), sale_id: saleId, kind: "payment", method: x.method, amount: x.amount,
+    ...p.payments.map((x, i) => ({ entity: "sale_payments", row: { id: paymentIds[i], sale_id: saleId, kind: "payment", method: x.method, amount: x.amount,
       reference: x.reference ?? null, occurred_at: at } as Row })),
   ] });
   return { saleId, input, documentNoRef };

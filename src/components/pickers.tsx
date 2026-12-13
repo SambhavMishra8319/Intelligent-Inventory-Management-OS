@@ -25,7 +25,7 @@ export function LocationSelect({ value, onChange, id, includeSpecial = true, sto
     .map((l) => ({ id: l.id, label: info.get(l.id)!.label, name: info.get(l.id)!.names.join(" › ") }))
     .sort((a, b) => a.label.localeCompare(b.label));
   return (
-    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Location">
+    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label={id ? undefined : "Location"}>
       <option value="">{placeholder}</option>
       {opts.map((o) => <option key={o.id} value={o.id}>{o.label} — {o.name}</option>)}
     </Select>
@@ -135,7 +135,7 @@ export function BatchSelect({ variantId, value, onChange, locationId, id }: { va
   useEffect(() => { void db?.entity("batches").where("variant_id").equals(variantId).toArray().then((b) => setBatches(b as never)); }, [db, variantId]);
   const sorted = [...batches].sort((a, b) => (a.expiry_date ?? "9999").localeCompare(b.expiry_date ?? "9999"));
   return (
-    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Batch">
+    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label={id ? undefined : "Batch"}>
       <option value="">Choose batch</option>
       {sorted.map((b) => <option key={b.id} value={b.id}>{b.batch_no}{b.expiry_date ? ` (exp ${b.expiry_date})` : ""}
         {locationId ? ` — ${formatQty(stock.qty(variantId, locationId, "sellable", b.id))} here` : ""}</option>)}

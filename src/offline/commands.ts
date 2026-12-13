@@ -78,7 +78,8 @@ export async function findDependencies(db: ShopDB, payload: unknown): Promise<st
 export async function commit(db: ShopDB, s: ActorSession, input: CommitInput): Promise<{ opId: string; envelope: OpEnvelope }> {
   const cost = isCostOp(input.type);
   const opId = uuidv7();
-  const deps = [...new Set([...(input.dependsOn ?? []), ...(await findDependencies(db, input.payload))])];
+  // a resubmission reuses the ids of the operation it replaces: it must never wait for that failed operation
+  const deps = [...new Set([...(input.dependsOn ?? []), ...(await findDependencies(db, input.payload))])].filter((d) => d !== input.supersedes);
   // cost payloads are encrypted before the transaction (Web Crypto cannot be awaited inside it)
   const cipher = cost ? await encryptPayload(input.payload) : null;
   const tables = [db.outbox, db.effects, db.meta, ...new Set([...(input.rows ?? []), ...(input.deleteRows ?? [])]
