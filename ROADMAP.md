@@ -16,6 +16,23 @@ Each phase ends with: lint, type check, tests, updated checklist, a report, and 
 | 6 Analytics and advanced | Reports, financial dashboard, staff activity, notifications, AI query layer | Reports reconcile to ledger | L |
 | Later | Multiple writing devices, employee phones, SaaS onboarding and billing | Multi-device conflict suite | L |
 
+## Status (2026-12-13)
+| Phase | Status | Exit test |
+|---|---|---|
+| 0 | Done except your final approval | — |
+| 1a | Built; MFA enrolment screen and hosted CI missing | Cross-organization tests pass (tenancy suite) |
+| 1b | Built and verified | Service worker acceptance, INT, MIG, REV, local restore, duplicate and second-organization tests pass |
+| 2 | Built and verified | Tree safeguards and merge rules pass |
+| 3 | Built and verified, **except reservations** (not implemented) | **OFF-1 passes in a real browser**; D6, D7, REC pass |
+| 4 | Built; alerts verified; reports and QR camera scan need ledger reconciliation and a manual camera check | Alert rules unit-tested (computed on the device) |
+| 5a | Built and verified | Receiving and conflict tests pass |
+| 5b | Built and verified; tax invoices disabled (D18); counter trial pending | Offline billing, tax parity and D14 tests pass; counter trial needs you |
+| 5c | Built and verified | Formula tested |
+| 6 | Reports, dashboard, staff activity built; notifications not built; AI layer designed only | "Reports reconcile to ledger" **not yet tested** |
+| Production gate | **Not met**: needs PITR, off-site dumps, rehearsals, GST confirmation (needs you) | — |
+
+Details per item: CHECKLIST.md. Decisions taken during implementation: DECISIONS.md D19–D32.
+
 ## Changes from your original brief
 1. **Smart reorder moved to 5c:** it needs sales, lead times and pending purchases.
 2. **Phase 5 split into three** for review and testing.

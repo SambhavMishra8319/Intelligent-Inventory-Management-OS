@@ -77,6 +77,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const { oldestPending } = useSyncCounts();
   const lastSyncAt = useMeta<string | null>("lastSyncAt", null);
   const persisted = useMeta<boolean | null>("persisted", null);
+  const skew = useMeta<number | null>("clockSkewMs", null);
+  const badClock = skew !== null && Math.abs(skew) > 10 * 60_000;   // records keep their order either way; times shown would be wrong
   const stale = oldestPending && Date.now() - Date.parse(oldestPending) > 24 * 3600_000;
   const longOffline = lastSyncAt && Date.now() - Date.parse(lastSyncAt) > 7 * 86400_000;
 
@@ -112,11 +114,12 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
           <button onClick={lock} className="rounded-md p-1.5 hover:bg-hover" aria-label="Lock" title="Lock / switch user"><Lock className="size-4" /></button>
         </header>
-        {(stale || longOffline || persisted === false) && (
+        {(stale || longOffline || persisted === false || badClock) && (
           <div className="border-b border-low/30 bg-low-soft px-4 py-1.5 text-[13px] text-low" role="status">
             {stale && "Some work has not reached the server for over 24 hours. Connect to the internet or export a recovery file. "}
             {longOffline && "This device has not synced for over 7 days. "}
             {persisted === false && "The browser has not granted persistent storage: install the app and keep site data. "}
+            {badClock && <span data-testid="clock-warning">This computer&apos;s clock is {Math.round(Math.abs(skew!) / 60_000)} minutes {skew! < 0 ? "ahead" : "behind"}. Correct the date and time in Windows settings. </span>}
             <Link href="/sync" className="underline">Open Sync Centre</Link>
           </div>
         )}

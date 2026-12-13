@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { OFFLINE_ROUTES } from "@/app/routes";
-import { createOwner, launch, newProfileDir, setupThroughUi, waitSynced } from "./support";
+import { createOwner, launch, newProfileDir, setupThroughUi, unlock, waitSynced } from "./support";
 
 /** Every screen renders for the Owner without a runtime error (online). Offline rendering is covered by OFF-1. */
 test("every screen renders without errors", async () => {
@@ -19,5 +19,12 @@ test("every screen renders without errors", async () => {
     await page.waitForTimeout(300);
   }
   expect(errors).toEqual([]);
+
+  // wrong device clock: a warning, and work still saves and syncs (server order does not depend on the clock)
+  await page.clock.install({ time: new Date(Date.now() + 3 * 3600_000) });
+  await page.goto("/");
+  if (await page.getByTestId("pin-input").isVisible().catch(() => false)) await unlock(page);
+  await waitSynced(page);
+  await expect(page.getByTestId("clock-warning")).toContainText("minutes ahead");
   await ctx.close();
 });

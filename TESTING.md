@@ -62,4 +62,24 @@ On a **production build**: first load online; full browser restart offline; open
 | Another organization's IDs in a payload or pull | Refused |
 
 ## Gates
-Every phase: lint, types, unit, database and offline tests pass. A property test checks that random operation sequences give local projected stock equal to server stock after sync. None of these tests exist yet.
+Every phase: lint, types, unit, database and offline tests pass. A property test checks that random operation sequences give local projected stock equal to server stock after sync (**not written yet**; convergence is covered by the fixed-sequence engine and OFF-1 tests).
+
+## Where each requirement is tested (2026-12-13)
+| Requirement | Test |
+|---|---|
+| OFF-1, all 13 steps, real browser | `tests/e2e/off1.spec.ts` (also the data path in `tests/db/engine.test.ts`) |
+| D15 service worker acceptance | `off1.spec.ts` (restart offline, every route, query-string ids, sync after) and `tests/e2e-update/update.spec.ts` (new build with pending work) |
+| Lost reply, browser killed mid-push, D14 oversold sale | `tests/e2e/failures.spec.ts`; DB: `sales_purchasing.test.ts`, `sync.test.ts` |
+| Two tabs, one runner; D7 no plaintext cost in browser storage | `tests/e2e/cost-tabs.spec.ts`; unit "cost vault (D7)"; DB "roles and cost restriction" |
+| Wrong device clock | `tests/e2e/smoke.spec.ts` (warning shown, sync still works) |
+| Every screen renders | `tests/e2e/smoke.spec.ts` |
+| Purchasing and credit sales through the UI, offline | `tests/e2e/business.spec.ts` |
+| Device ↔ server tax arithmetic | `tests/db/parity.test.ts`, `sales_purchasing.test.ts` |
+| D5, D6, REC, ledger, races | `tests/db/inventory.test.ts` |
+| Idempotency, pull, epoch, REV, conflicts, merge | `tests/db/sync.test.ts` |
+| Isolation, RLS, roles, append-only, audit | `tests/db/tenancy.test.ts` |
+| BKP-2 recovery export/import | `tests/db/recovery.test.ts` |
+| Outbox, projection, engine, PIN, vault, MIG-1 | `tests/unit/offline.test.ts` |
+| Alerts, reorder, builders | `tests/unit/domain.test.ts` |
+
+Not automated: disk-quota error in a real browser (unit test covers the failed-save path), PWA install and persistent-storage grant, camera scanning, printing, auto-lock timing, real power cut, image upload queue, CSV import, report-to-ledger reconciliation, property test.
