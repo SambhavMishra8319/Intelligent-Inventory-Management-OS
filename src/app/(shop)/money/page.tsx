@@ -1,4 +1,5 @@
 "use client";
+import { VaultUnlockInline } from "@/components/vault-unlock";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -131,7 +132,7 @@ function SupplierBills() {
   const invoices = useCosts<{ id: string; supplier_id: string; invoice_no: string; invoice_date: string; due_date: string | null; amount: string }>("purchase_invoices") ?? [];
   const payments = useCosts<{ id: string; supplier_id: string; amount: string; paid_at: string; method: string; reference: string }>("supplier_payments") ?? [];
   const [pay, setPay] = useState<{ supplierId: string; amount: string; method: string; reference: string } | null>(null);
-  if (!unlocked) return <Notice tone="info">Supplier bills are encrypted cost data. <Link className="underline" href="/settings/vault">Unlock cost data</Link> to see them.</Notice>;
+  if (!unlocked) return <VaultUnlockInline what="supplier bill data" />;
   const name = (id: string) => suppliers?.find((s) => s.id === id)?.name as string;
   const owed = new Map<string, bigint>();
   for (const i of invoices) owed.set(i.supplier_id, (owed.get(i.supplier_id) ?? 0n) + toUnits(i.amount));

@@ -1,4 +1,5 @@
 "use client";
+import { VaultUnlockInline } from "@/components/vault-unlock";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Trash2 } from "lucide-react";
@@ -103,6 +104,7 @@ function Receive() {
           <Field label={isReturn ? "Take from location" : "Into location"} hint={isReturn ? undefined : "Receiving area by default; move to shelves later"}>{(i) => <LocationSelect id={i} value={loc} onChange={setLoc} />}</Field>
           <Field label={isReturn ? "Reference (optional)" : "Supplier delivery note / bill no."}>{(i) => <Input id={i} value={reference} onChange={(e) => setReference(e.target.value)} />}</Field>
           {isReturn && <Field label="Reason">{(i) => <Input id={i} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Damaged, wrong item, expired…" />}</Field>}
+          {!isReturn && can("cost.view") && !unlocked && <VaultUnlockInline what="cost and invoice entry" />}
           {!isReturn && can("cost.view") && unlocked && <details className="rounded-md border border-line p-2"><summary className="cursor-pointer text-[13px] font-medium">Supplier invoice (optional, encrypted)</summary>
             <div className="mt-2 grid gap-2">
               <Input aria-label="Invoice number" placeholder="Invoice no." value={invoice.no} onChange={(e) => setInvoice({ ...invoice, no: e.target.value })} />

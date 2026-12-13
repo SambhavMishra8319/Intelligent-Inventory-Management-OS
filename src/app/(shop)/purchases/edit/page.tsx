@@ -1,4 +1,5 @@
 "use client";
+import { VaultUnlockInline } from "@/components/vault-unlock";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Trash2 } from "lucide-react";
@@ -68,7 +69,7 @@ function NewOrder() {
               {can("cost.view") && unlocked && <Input aria-label="Unit price" className="w-28 text-right num" placeholder="Price ₹" value={l.cost} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, cost: e.target.value } : x))} />}
               <Button variant="ghost" aria-label="Remove" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 className="size-4" /></Button>
             </li>))}</ul>}
-          {can("cost.view") && !unlocked && <p className="mt-2 text-[12px] text-muted">Unlock cost data (Settings) to enter order prices.</p>}
+          {can("cost.view") && !unlocked && <div className="mt-2"><VaultUnlockInline what="order price entry" /></div>}
           <div className="mt-3 flex items-center justify-end gap-3">{err && lines.length > 0 && <span className="text-[13px] text-critical">{err}</span>}
             <Button variant="primary" busy={busy} disabled={!!err} onClick={save}>Save order</Button></div>
         </Card>

@@ -1,4 +1,5 @@
 "use client";
+import { VaultUnlockInline } from "@/components/vault-unlock";
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -9,7 +10,7 @@ import { LocationSelect, ShelfChip } from "@/components/pickers";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, LinkButton, Loading, Notice, PageHeader, Table, toast } from "@/components/ui";
 import { useCatalog, useRows, useStock } from "@/modules/data";
 import { barcodeRemove, costSetAverage, variantSettings } from "@/modules/ops";
-import { useCosts, useVaultUnlocked } from "@/modules/costs";
+import { useCosts, usePendingCostOps, useVaultUnlocked } from "@/modules/costs";
 import { deviceClient } from "@/lib/supabase/browser";
 import type { Row } from "@/offline/db";
 import { formatINR, formatQty, parseMoney, parseQty, toUnits } from "@/lib/money";
@@ -110,13 +111,15 @@ function CostBox({ variantId }: { variantId: string }) {
   const { commit } = useShop();
   const unlocked = useVaultUnlocked();
   const costs = useCosts<{ variant_id: string; avg_cost: string; last_cost: string }>("variant_costs");
+  const pending = usePendingCostOps<{ variantId: string; avgCost: string }>("cost.set_average").filter((p) => p.variantId === variantId).at(-1);
   const [val, setVal] = useState(""); const [reason, setReason] = useState("");
   if (!can("cost.view")) return null;
-  if (!unlocked) return <p className="mt-3 text-[13px] text-muted">Cost is hidden. <Link href="/settings/vault" className="text-primary hover:underline">Unlock cost data</Link></p>;
+  if (!unlocked) return <div className="mt-3"><VaultUnlockInline /></div>;
   const c = costs?.find((x) => x.variant_id === variantId);
   return (
     <div className="mt-3 rounded-md bg-surface p-3 text-[13px]">
       <p>Average cost: <strong className="num">{c ? formatINR(c.avg_cost) : "not set"}</strong>{c?.last_cost && <> · last purchase {formatINR(c.last_cost)}</>}</p>
+      {pending && <p className="mt-1">New average cost <strong className="num">{formatINR(pending.avgCost)}</strong> <Badge tone="low">waiting to sync</Badge></p>}
       <div className="mt-2 flex flex-wrap gap-2">
         <Input className="w-28" placeholder="New cost" value={val} onChange={(e) => setVal(e.target.value)} inputMode="decimal" aria-label="New average cost" />
         <Input className="w-56" placeholder="Reason (opening cost, correction…)" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
