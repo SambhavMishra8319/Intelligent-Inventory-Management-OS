@@ -16,7 +16,7 @@ describe("organization isolation (acceptance criterion 5)", () => {
     await product(A, "Alpha soap");
     await product(B, "Beta soap");
     for (const t of TABLES) {
-      const { data, error } = await B.owner.client.from(t).select(t === "devices" ? "id,organization_id" : "*");
+      const { data, error } = await B.owner.client.from(t).select(t === "devices" ? "id,organization_id" : "*") as unknown as { data: Record<string, unknown>[] | null; error: unknown };
       expect(error, t).toBeNull();
       for (const row of data ?? []) {
         const org = (row as Record<string, unknown>).organization_id ?? (t === "organizations" ? (row as { id: string }).id : B.orgId);
@@ -87,7 +87,7 @@ describe("roles and cost restriction (acceptance criterion 6, D7)", () => {
     const loc = await location(A, "COST1");
     const { variantId } = await product(A, "Costed item");
     const r = await stockIn(A, variantId, loc, "10");
-    const doc = (r as { documentId: string }).documentId;
+    const doc = (r as unknown as { documentId: string }).documentId;
     const costOp = await op(A, "cost.assign", { documentId: doc, lines: [{ variantId, unitCost: "40.0000" }] },
       { client: A.owner.client });
     expect(costOp.status).toBe("applied");

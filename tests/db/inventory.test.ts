@@ -171,9 +171,9 @@ describe("cost (weighted average, Q5)", () => {
   it("assigning receipt cost updates the moving average and marks ledger cost non-provisional", async () => {
     const s = await location(O, "AVG");
     const { variantId } = await product(O, "Avg item");
-    const r1 = await stockIn(O, variantId, s, "10") as { documentId: string };
+    const r1 = await stockIn(O, variantId, s, "10") as unknown as { documentId: string };
     await op(O, "cost.assign", { documentId: r1.documentId, lines: [{ variantId, unitCost: "10" }] }, { client: O.owner.client });
-    const r2 = await stockIn(O, variantId, s, "10") as { documentId: string };
+    const r2 = await stockIn(O, variantId, s, "10") as unknown as { documentId: string };
     await op(O, "cost.assign", { documentId: r2.documentId, lines: [{ variantId, unitCost: "20" }] }, { client: O.owner.client });
     const { data } = await admin().from("variant_costs").select("avg_cost,last_cost").eq("variant_id", variantId).single();
     expect(Number(data!.avg_cost)).toBe(15);

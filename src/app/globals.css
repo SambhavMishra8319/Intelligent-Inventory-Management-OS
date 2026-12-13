@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Design tokens (ARCHITECTURE section 9). Dark theme uses its own checked values, not inversions. */
+:root {
+  --surface: #f6f7f9; --panel: #ffffff; --ink: #18212f; --muted: #556072; --line: #dfe3ea; --hover: #eef1f6;
+  --primary: #1f4fa3; --primary-ink: #ffffff; --primary-soft: #e6edf9;
+  --low: #9a5b00; --low-soft: #fdf3e2; --critical: #b3261e; --critical-soft: #fbe9e8; --ok: #1e6b3a; --ok-soft: #e5f4ea;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #12161d; --panel: #1a2029; --ink: #e8ecf2; --muted: #a3adbd; --line: #2d3542; --hover: #232b37;
+    --primary: #8db4ff; --primary-ink: #0d1726; --primary-soft: #1d2b44;
+    --low: #f0b35a; --low-soft: #33280f; --critical: #ff8a80; --critical-soft: #3a1a18; --ok: #7fd39a; --ok-soft: #15301f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #12161d; --panel: #1a2029; --ink: #e8ecf2; --muted: #a3adbd; --line: #2d3542; --hover: #232b37;
+  --primary: #8db4ff; --primary-ink: #0d1726; --primary-soft: #1d2b44;
+  --low: #f0b35a; --low-soft: #33280f; --critical: #ff8a80; --critical-soft: #3a1a18; --ok: #7fd39a; --ok-soft: #15301f;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-surface: var(--surface); --color-panel: var(--panel); --color-ink: var(--ink); --color-muted: var(--muted);
+  --color-line: var(--line); --color-hover: var(--hover); --color-primary: var(--primary); --color-primary-ink: var(--primary-ink);
+  --color-primary-soft: var(--primary-soft); --color-low: var(--low); --color-low-soft: var(--low-soft);
+  --color-critical: var(--critical); --color-critical-soft: var(--critical-soft); --color-ok: var(--ok); --color-ok-soft: var(--ok-soft);
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+html, body { background: var(--surface); color: var(--ink); }
+body { font-family: var(--font-sans); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+input, select, textarea { font: inherit; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

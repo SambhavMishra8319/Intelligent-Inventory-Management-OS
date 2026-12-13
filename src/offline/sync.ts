@@ -327,7 +327,7 @@ export class SyncEngine {
         if (c.a === "delete" || !c.row) g.dels.push(c.id); else g.rows.push(c.row as { id: string });
         byEntity.set(c.e, g);
       }
-      const recs = [], dels: string[] = [];
+      const recs: import("./db").VaultRecord[] = [], dels: string[] = [];
       for (const [e, g] of byEntity) { const r = await putCostRows(this.db, e, g.rows, g.dels); recs.push(...r.recs); dels.push(...r.deleteIds); }
       await this.db.transaction("rw", this.db.cost_vault, this.db.meta, async () => {
         if (recs.length) await this.db.cost_vault.bulkPut(recs);
