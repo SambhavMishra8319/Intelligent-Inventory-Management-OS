@@ -1,4 +1,5 @@
 import { uuidv7 } from "@/lib/ids";
+import { sha256HexSync } from "@/lib/sha256";
 
 export const PROTOCOL = 1;
 
@@ -54,6 +55,11 @@ export interface EnvelopeInput {
 }
 
 export async function makeEnvelope(i: EnvelopeInput): Promise<OpEnvelope> {
+  return makeEnvelopeSync(i);
+}
+
+/** Synchronous form, usable inside an IndexedDB transaction. */
+export function makeEnvelopeSync(i: EnvelopeInput): OpEnvelope {
   return {
     opId: i.opId ?? uuidv7(),
     protocol: PROTOCOL,
@@ -68,7 +74,7 @@ export async function makeEnvelope(i: EnvelopeInput): Promise<OpEnvelope> {
     occurredAt: i.occurredAt ?? new Date().toISOString(),
     dependsOn: i.dependsOn ?? [],
     payload: i.payload,
-    payloadHash: await sha256Hex(canonicalJson(i.payload)),
+    payloadHash: sha256HexSync(canonicalJson(i.payload)),
     supersedes: i.supersedes ?? null,
   };
 }
