@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { KeyRound, UserPlus, ShieldAlert } from "lucide-react";
@@ -27,7 +27,8 @@ const OFFLINE_PIN_DAYS = 14;
 
 export function LockScreen() {
   const { db, unlock, device } = useApp();
-  const users = useLiveQuery(() => db!.local_users.toArray(), [db]) ?? [];
+  const usersQ = useLiveQuery(() => db!.local_users.toArray(), [db]);
+  const users = useMemo(() => usersQ ?? [], [usersQ]);
   const [sel, setSel] = useState<LocalUser | null>(null);
   const [pin, setPinV] = useState("");
   const [err, setErr] = useState<string | null>(null);

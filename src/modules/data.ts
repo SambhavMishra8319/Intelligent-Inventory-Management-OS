@@ -124,7 +124,6 @@ export function useDiscrepancies() {
 
 export function useRows<T extends Row = Row>(entity: string, deps: unknown[] = []): T[] | undefined {
   const { db } = useApp();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   return useLiveQuery(async () => (db ? ((await db.entity(entity).toArray()) as T[]) : []), [db, entity, ...deps]);
 }
 
@@ -157,4 +156,29 @@ export async function taxRateFor(db: ShopDB, product: Product | undefined, regis
 export function useProfiles() {
   const rows = useRows("profiles");
   return useMemo(() => new Map((rows ?? []).map((p) => [p.id, (p.full_name as string) ?? (p.email as string)])), [rows]);
+}
+
+/** Customer balance from local rows: credit sales − credit refunds − payments received (mirrors app.customer_due). */
+export function useCustomerDues() {
+  const sales = useRows("sales"), pays = useRows("customer_payments"), salePays = useRows("sale_payments");
+  return useMemo(() => {
+    const due = new Map<string, bigint>();
+    const saleCustomer = new Map((sales ?? []).map((s) => [s.id, s.customer_id as string | null]));
+    for (const s of sales ?? []) if (s.customer_id) due.set(s.customer_id as string, (due.get(s.customer_id as string) ?? 0n) + toUnits(String(s.credit_total ?? 0)));
+    for (const p of salePays ?? []) if (p.kind === "refund" && p.method === "credit") {
+      const c = saleCustomer.get(p.sale_id as string);
+      if (c) due.set(c, (due.get(c) ?? 0n) - toUnits(String(p.amount)));
+    }
+    for (const p of pays ?? []) due.set(p.customer_id as string, (due.get(p.customer_id as string) ?? 0n) - toUnits(String(p.amount)));
+    return new Map([...due].map(([k, v]) => [k, fromUnits(v)]));
+  }, [sales, pays, salePays]);
+}
+
+/** Next number of a local series (purchase orders): allocated in its own durable transaction; gaps are allowed. */
+export async function nextLocalNumber(db: ShopDB, key: string) {
+  return db.transaction("rw", db.meta, async () => {
+    const cur = ((await db.meta.get(key))?.value as number | undefined) ?? 0;
+    await db.meta.put({ key, value: cur + 1 });
+    return cur + 1;
+  });
 }

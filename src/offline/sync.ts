@@ -57,7 +57,7 @@ export function supabaseTransport(client: SupabaseClient, reauth?: () => Promise
     ping: (d, s) => call("sync_ping", { p_device: d, p_secret: s }),
     deviceStatus: (d, s) => call("device_status", { p_device: d, p_secret: s }),
     upload: async (path, blob, contentType) => {
-      const { error } = await client.storage.from("product-images").upload(path, blob, { contentType, upsert: true });
+      const { error } = await client.storage.from("product-images").upload(path, blob, { contentType, upsert: false });
       if (error) throw classify(error);
     },
     reauth,
@@ -347,6 +347,8 @@ export class SyncEngine {
         await this.transport.upload(u.path, u.blob, u.contentType);
         await this.db.uploads.update(u.id, { status: "done" });
       } catch (e) {
+        // a retry after a lost response: the file is already there (paths are never reused)
+        if (/already exists|Duplicate/i.test(String((e as Error)?.message ?? e))) { await this.db.uploads.update(u.id, { status: "done" }); continue; }
         const te = classify(e);
         await this.db.uploads.update(u.id, { attempts: u.attempts + 1, status: u.attempts + 1 >= 10 ? "failed" : "pending" });
         if (te.kind === "network") return;

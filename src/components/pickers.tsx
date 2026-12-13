@@ -98,6 +98,8 @@ export function ProductPicker({ onPick, autoFocus, placeholder = "Scan barcode o
 export function CameraScanner({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (code: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState<string | null>(null);
+  const onCodeRef = useRef(onCode);
+  useEffect(() => { onCodeRef.current = onCode; }, [onCode]);
   useEffect(() => {
     if (!open) return;
     let stop: (() => void) | undefined;
@@ -107,7 +109,7 @@ export function CameraScanner({ open, onClose, onCode }: { open: boolean; onClos
         const { BrowserMultiFormatReader } = await import("@zxing/browser");
         const reader = new BrowserMultiFormatReader();
         const controls = await reader.decodeFromVideoDevice(undefined, video.current!, (res) => {
-          if (res && !cancelled) { cancelled = true; controls.stop(); onCode(res.getText()); }
+          if (res && !cancelled) { cancelled = true; controls.stop(); onCodeRef.current(res.getText()); }
         });
         stop = () => controls.stop();
       } catch (e) {
@@ -115,7 +117,7 @@ export function CameraScanner({ open, onClose, onCode }: { open: boolean; onClos
       }
     })();
     return () => { cancelled = true; stop?.(); };
-  }, [open, onCode]);
+  }, [open]);
   return (
     <Modal open={open} onClose={onClose} title="Scan with camera">
       {err ? <p className="text-critical">{err}</p> : <video ref={video} className="aspect-video w-full rounded bg-black" muted playsInline />}
