@@ -35,7 +35,7 @@ items are left unticked with a note. Test counts are from the run on 2026-12-13 
 - [x] Dexie migration recovery with pending operations (MIG-1; recovery screen and raw export)
 - [x] Service worker acceptance (D15): first load online, full restart offline, every route direct, query-string reload, save and sync afterwards, update to a new build with pending work — all pass on Serwist + Turbopack
 - [x] Interrupted-sync and restore-replay tests (unit: crash mid-sync, interrupted pull, new epoch; browser: lost reply after commit, browser killed mid-push)
-- [x] PIN unlock, auto-lock, safe logout (PIN unit test, unlock in every browser test; 10-minute auto-lock built — **auto-lock timing itself is not under test**)
+- [x] PIN unlock, auto-lock, safe logout (PIN unit test, unlock in every browser test; 10-minute auto-lock: reopening after more than 10 minutes asks for the PIN (smoke e2e, clock moved 3 h); the idle timer inside an open page is not under test)
 - [x] Sync indicator, Sync Centre, manual sync (OFF-1 steps 8–13 in the browser)
 - [x] Recovery export and import (DB recovery test: export, import once, Owner approval applies it; import screen renders)
 - [x] Failure-injection tests (see TESTING.md: all rows covered except disk-quota in a real browser and wrong device clock — see notes)
@@ -81,7 +81,7 @@ items are left unticked with a note. Test counts are from the run on 2026-12-13 
 | Lint | `npm run lint` | 0 errors, 0 warnings |
 | Unit | `npm test` | 37 / 37 |
 | Database (local Supabase) | `npm run test:db` | 57 / 57 |
-| Browser, production build | `npm run build && npm run test:e2e` | 5 / 5 (OFF-1, failure injection, cost + two tabs, business flows, smoke) |
+| Browser, production build | `npm run build && npm run test:e2e` | 5 / 5 (OFF-1, failure injection, cost + two tabs, business flows, smoke + clock/auto-lock) |
 | App update with pending work | `npx playwright test -c playwright.update.config.ts` | 1 / 1 |
 | Production build | `npm run build` | pass; 44 routes static; 99 precache entries |
 | Secret exposure | secret value searched in `.next/static`, prerendered pages, git | 0 matches |

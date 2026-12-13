@@ -82,4 +82,4 @@ Every phase: lint, types, unit, database and offline tests pass. A property test
 | Outbox, projection, engine, PIN, vault, MIG-1 | `tests/unit/offline.test.ts` |
 | Alerts, reorder, builders | `tests/unit/domain.test.ts` |
 
-Not automated: disk-quota error in a real browser (unit test covers the failed-save path), PWA install and persistent-storage grant, camera scanning, printing, auto-lock timing, real power cut, image upload queue, CSV import, report-to-ledger reconciliation, property test.
+Not automated: disk-quota error in a real browser (unit test covers the failed-save path), PWA install and persistent-storage grant, camera scanning, printing, idle auto-lock inside an open page, real power cut, image upload queue, CSV import, report-to-ledger reconciliation, property test.

@@ -23,7 +23,10 @@ test("every screen renders without errors", async () => {
   // wrong device clock: a warning, and work still saves and syncs (server order does not depend on the clock)
   await page.clock.install({ time: new Date(Date.now() + 3 * 3600_000) });
   await page.goto("/");
-  if (await page.getByTestId("pin-input").isVisible().catch(() => false)) await unlock(page);
+  // three hours later the 10-minute auto-lock applies: the PIN screen must appear first
+  await expect(page.getByTestId("pin-input").or(page.getByTestId("sync-indicator")).first()).toBeVisible();
+  await expect(page.getByTestId("pin-input")).toBeVisible();
+  await unlock(page);
   await waitSynced(page);
   await expect(page.getByTestId("clock-warning")).toContainText("minutes ahead");
   await ctx.close();
