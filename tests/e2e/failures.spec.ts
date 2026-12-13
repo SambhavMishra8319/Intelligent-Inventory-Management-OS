@@ -20,6 +20,7 @@ test("lost replies, a killed browser mid-sync and an oversold offline sale lose 
   await page.getByLabel("Code").fill("S1");
   await page.getByLabel("Name", { exact: true }).fill("Shelf 1");
   await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("link", { name: /S1\s*Shelf 1/ })).toBeVisible();
   await page.goto("/products/edit");
   await page.getByLabel("Name", { exact: true }).fill("Rice Bag");
   await page.getByLabel("Selling price (₹)").fill("50");

@@ -37,13 +37,18 @@ export default function SellPage() {
   useEffect(() => { if (actor) void userGrants(db, actor.userId, device.shopId, actor.permissions).then((g) => setLimit(g.discount)); }, [db, actor, device.shopId]);
 
   const storage = useMemo(() => new Set(locs.filter((l) => l.kind === "storage" && !l.archived_at).map((l) => l.id)), [locs]);
-  /** where the sold units come from: the default location, else the storage location with most sellable stock */
+  const inShop = useMemo(() => new Set(locs.filter((l) => l.kind !== "transit" && !l.archived_at).map((l) => l.id)), [locs]);
+  /**
+   * Where the sold units come from: the default location if it has stock, else the storage location with most
+   * sellable stock, else any other in-shop location with stock (e.g. goods still in Receiving), never transit.
+   */
   function pickLocation(variantId: string): string | null {
     const def = settings.find((s) => s.variant_id === variantId && s.shop_id === device.shopId)?.default_location_id as string | undefined;
-    const cells = (stock.byVariant.get(variantId) ?? []).filter((c) => c.condition === "sellable" && storage.has(c.locationId));
-    if (def && cells.some((c) => c.locationId === def && toUnits(c.shown) > 0n)) return def;
-    const best = cells.sort((a, b) => cmp(b.shown, a.shown))[0];
-    return best && toUnits(best.shown) > 0n ? best.locationId : def ?? best?.locationId ?? null;
+    const all = (stock.byVariant.get(variantId) ?? []).filter((c) => c.condition === "sellable" && inShop.has(c.locationId) && toUnits(c.shown) > 0n);
+    if (def && all.some((c) => c.locationId === def)) return def;
+    const best = (xs: typeof all) => xs.sort((a, b) => cmp(b.shown, a.shown))[0]?.locationId;
+    return best(all.filter((c) => storage.has(c.locationId))) ?? best(all) ?? def
+      ?? locs.find((l) => l.kind === "storage" && !l.archived_at)?.id ?? null;
   }
 
   async function add(it: CatalogItem) {

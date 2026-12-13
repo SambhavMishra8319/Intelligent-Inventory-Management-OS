@@ -146,7 +146,7 @@ function OrgForm({ onSubmit, busy }: { onSubmit: (o: string, c: string, s: strin
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(org, code, shop); }}>
         <Field label="Business name">{(id) => <Input id={id} value={org} onChange={(e) => setOrg(e.target.value)} required />}</Field>
         <Field label="Shop name">{(id) => <Input id={id} value={shop} onChange={(e) => setShop(e.target.value)} required />}</Field>
-        <Field label="Shop code" hint="Short code, capital letters and digits">{(id) => <Input id={id} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} pattern="[A-Z0-9-]{1,12}" required />}</Field>
+        <Field label="Shop code" hint="Short code, capital letters and digits">{(id) => <Input id={id} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} pattern="[A-Z0-9\-]{1,12}" required />}</Field>
         <Button variant="primary" busy={busy} type="submit">Create</Button>
       </form>
     </Card>
