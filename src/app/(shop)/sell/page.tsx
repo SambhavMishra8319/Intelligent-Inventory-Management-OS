@@ -77,21 +77,25 @@ export default function SellPage() {
     const have = i.locationId ? stock.qty(i.variantId, i.locationId) : "0";
     return cmp(have, i.qty) < 0;
   });
-  /** per line: physical here, reserved for others, and what this line may take */
+  /**
+   * Reserved stock (D33): a line that fulfils a reservation draws first on that reservation; everything else must
+   * fit in the free stock at its location (physical − all active reservations), shared by the cart's lines there.
+   */
+  const heldFor = (i: CartItem) => {
+    const r = i.reservationId ? resv.list.find((x) => x.id === i.reservationId) : undefined;
+    return r && isHolding(r, resv.now) ? toUnits(String(r.qty)) : 0n;
+  };
+  const freeDemand = (i: CartItem) => { const q = toUnits(i.qty), h = heldFor(i); return q > h ? q - h : 0n; };
   const lineStock = (i: CartItem) => {
-    if (!i.locationId) return { physical: "0.000", others: 0n, free: "0.000" };
-    const own = i.reservationId ? toUnits(String(resv.list.find((r) => r.id === i.reservationId)?.qty ?? 0)) : 0n;
-    const others = resv.reservedAt(i.variantId, i.locationId) - own;
-    const physical = stock.qty(i.variantId, i.locationId);
-    // all cart lines for the same product and place share the free quantity
-    const f = toUnits(physical) - (others > 0n ? others : 0n);
-    return { physical, others: others > 0n ? others : 0n, free: fromUnits(f < 0n ? 0n : f, 3) };
+    if (!i.locationId) return { others: 0n, free: "0.000" };
+    const all = resv.reservedAt(i.variantId, i.locationId);
+    const f = toUnits(stock.qty(i.variantId, i.locationId)) - all;
+    return { others: all - heldFor(i), free: fromUnits(f < 0n ? 0n : f, 3) };
   };
   const usesReserved = items.filter((i) => {
-    const ls = lineStock(i);
-    if (ls.others <= 0n) return false;
-    const sameSpot = items.filter((x) => x.variantId === i.variantId && x.locationId === i.locationId).reduce((t, x) => t + toUnits(x.qty), 0n);
-    return sameSpot > toUnits(ls.free);
+    if (!i.locationId || freeDemand(i) === 0n || resv.reservedAt(i.variantId, i.locationId) <= 0n) return false;
+    const demand = items.filter((x) => x.variantId === i.variantId && x.locationId === i.locationId).reduce((t, x) => t + freeDemand(x), 0n);
+    return demand > toUnits(lineStock(i).free);
   });
   const holding = resv.list.filter((r) => isHolding(r, resv.now));
   function addReserved(r: Reservation) {
