@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ClipboardCheck, PackageMinus, PackagePlus, SlidersHorizontal, AlertTriangle, History } from "lucide-react";
+import { ArrowLeftRight, ClipboardCheck, PackageMinus, PackagePlus, SlidersHorizontal, AlertTriangle, History, Bookmark } from "lucide-react";
 import { useCan } from "@/components/app";
 import { ShelfChip } from "@/components/pickers";
 import { Badge, Card, Empty, Input, LinkButton, PageHeader, Select, Table, Tabs } from "@/components/ui";
@@ -14,7 +14,7 @@ export default function StockPage() {
   const can = useCan();
   const cat = useCatalog();
   const stock = useStock();
-  const { available } = useAvailable();
+  const { available, physical, reserved } = useAvailable();
   const locs = useLocations();
   const disc = useDiscrepancies();
   const [q, setQ] = useState("");
@@ -28,7 +28,7 @@ export default function StockPage() {
     const cells = (stock.byVariant.get(i.variant.id) ?? []).filter((c) => !inLoc || inLoc.has(c.locationId));
     const total = stock.sum(cells);
     const pending = cells.some((c) => toUnits(c.pending) !== 0n);
-    return { i, cells, total, pending, avail: available.get(i.variant.id) ?? "0" };
+    return { i, cells, total, pending, avail: available.get(i.variant.id) ?? "0", phys: physical.get(i.variant.id) ?? "0", res: reserved.get(i.variant.id) ?? null };
   }).filter((r) => !inLoc || toUnits(r.total) > 0n).sort((a, b) => a.i.label.localeCompare(b.i.label));
 
   const cellRows = stock.list.filter((c) => toUnits(c.shown) !== 0n && (!inLoc || inLoc.has(c.locationId)))
@@ -46,6 +46,7 @@ export default function StockPage() {
             <LinkButton href="/stock/move?mode=adjust"><SlidersHorizontal className="size-4" />Adjust</LinkButton>
             <LinkButton href="/stock/count"><ClipboardCheck className="size-4" />Count</LinkButton>
           </>}
+          {can("stock.reserve") && <LinkButton href="/stock/reservations"><Bookmark className="size-4" />Reservations</LinkButton>}
           <LinkButton href="/stock/history"><History className="size-4" />History</LinkButton>
         </>} />
       {disc.length > 0 && (
@@ -68,13 +69,15 @@ export default function StockPage() {
         </div>
         <div className="px-3 pt-2"><Tabs value={view} onChange={setView} items={[{ value: "products", label: "By product" }, { value: "cells", label: "By location" }]} /></div>
         {view === "products" ? (
-          <Table head={["Product", "SKU", "Available to sell", "Total", "Where"]}
+          <Table head={["Product", "SKU", "On shelves", "Reserved", "Available to sell", "Total", "Where"]}
             empty={!rows.length && <Empty title={cat.items.length ? "Nothing matches" : "No products yet"} />}>
             {rows.map((r) => (
               <tr key={r.i.variant.id}>
                 <td><Link className="font-medium hover:underline" href={`/products/view?id=${r.i.product.id}`}>{r.i.label}</Link></td>
                 <td className="text-muted">{r.i.variant.sku}</td>
-                <td className="num">{formatQty(r.avail)}</td>
+                <td className="num">{formatQty(r.phys)}</td>
+                <td className="num">{r.res ? <Link className="text-primary hover:underline" href={`/stock/reservations?variant=${r.i.variant.id}`}>{formatQty(r.res)}</Link> : <span className="text-muted">—</span>}</td>
+                <td className="num font-medium">{formatQty(r.avail)}</td>
                 <td className="num">{formatQty(r.total)} {r.pending && <Badge tone="info">pending</Badge>}</td>
                 <td><div className="flex flex-wrap gap-1">{r.cells.filter((c) => toUnits(c.shown) > 0n).slice(0, 4).map((c) => (
                   <span key={c.key} className="inline-flex items-center gap-1"><ShelfChip locationId={c.locationId} /><span className="num text-[12px]">{formatQty(c.shown)}</span>

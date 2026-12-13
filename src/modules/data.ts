@@ -1,10 +1,11 @@
 "use client";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useApp } from "@/components/app";
 import { project, type StockCell } from "@/offline/projection";
 import type { Row, ShopDB } from "@/offline/db";
 import { fromUnits, toUnits } from "@/lib/money";
+import { availability, reservedIndex, type Reservation } from "./reservations";
 
 /** Local live queries over Dexie. Screens never read business data from the server. */
 
@@ -181,4 +182,27 @@ export async function nextLocalNumber(db: ShopDB, key: string) {
     await db.meta.put({ key, value: cur + 1 });
     return cur + 1;
   });
+}
+
+/** Re-renders every 30 seconds so time-based states (reservation expiry) update on screen. */
+export function useClock(ms = 30_000) {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => { const h = setInterval(() => setT(Date.now()), ms); return () => clearInterval(h); }, [ms]);
+  return t;
+}
+
+/** Local reservations with physical / reserved / available per location and product (D33). */
+export function useReservations() {
+  const rows = useRows<Reservation>("stock_reservations");
+  const stock = useStock();
+  const clock = useClock();
+  return useMemo(() => {
+    const list = rows ?? [];
+    const idx = reservedIndex(list, clock);
+    const reservedAt = (variantId: string, locationId: string) => idx.get(`${locationId}|${variantId}`) ?? 0n;
+    const reservedTotal = (variantId: string) => [...idx].filter(([k]) => k.endsWith(`|${variantId}`)).reduce((t, [, v]) => t + v, 0n);
+    /** at one location, sellable condition */
+    const at = (variantId: string, locationId: string) => availability(stock.qty(variantId, locationId), reservedAt(variantId, locationId));
+    return { loading: !rows || stock.loading, list, now: clock, reservedAt, reservedTotal, at, stock };
+  }, [rows, stock, clock]);
 }

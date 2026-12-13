@@ -8,7 +8,8 @@ import { Archive, Pencil, RotateCcw, X } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { LocationSelect, ShelfChip } from "@/components/pickers";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, LinkButton, Loading, Notice, PageHeader, Table, toast } from "@/components/ui";
-import { useCatalog, useRows, useStock } from "@/modules/data";
+import { useCatalog, useReservations, useRows, useStock } from "@/modules/data";
+import { useAvailable } from "@/modules/alerts";
 import { barcodeRemove, costSetAverage, variantSettings } from "@/modules/ops";
 import { useCosts, usePendingCostOps, useVaultUnlocked } from "@/modules/costs";
 import { deviceClient } from "@/lib/supabase/browser";
@@ -23,6 +24,8 @@ function View() {
   const { db, device, commit } = useShop();
   const cat = useCatalog();
   const stock = useStock();
+  const resv = useReservations();
+  const { physical, reserved, available } = useAvailable();
   const settings = useRows("shop_variant_settings");
   const categories = useRows("categories"), brands = useRows("brands"), units = useRows("units");
   const p = cat.products.get(id);
@@ -58,10 +61,17 @@ function View() {
                   {v.barcodes.length ? v.barcodes.map((b) => <span key={b} className="inline-flex items-center gap-1 rounded border border-line px-1.5 font-mono text-[12px]">{b}
                     {can("catalogue.edit") && <button aria-label={`Remove barcode ${b}`} onClick={async () => { const row = cat.barcodes.find((x) => x.barcode === b); if (row) { await commit(barcodeRemove(row)); toast.ok("Saved on this device."); } }}><X className="size-3" /></button>}</span>) : <span className="text-muted">none</span>}
                 </div>
-                <Table head={["Location", "Condition", "Quantity"]} empty={!cells.length && <p className="px-3 py-2 text-muted">No stock recorded.</p>}>
+                <dl className="mb-3 grid grid-cols-3 gap-2 rounded-md bg-surface p-2 text-center text-[13px]" data-testid="variant-stock-split">
+                  <div><dt className="text-muted">Physical (sellable, on shelves)</dt><dd className="num font-semibold">{formatQty(physical.get(v.variant.id) ?? "0")}</dd></div>
+                  <div><dt className="text-muted">Reserved</dt><dd className="num font-semibold">{reserved.get(v.variant.id) && can("stock.reserve")
+                    ? <Link className="text-primary hover:underline" href={`/stock/reservations?variant=${v.variant.id}`}>{formatQty(reserved.get(v.variant.id)!)}</Link> : formatQty(reserved.get(v.variant.id) ?? "0")}</dd></div>
+                  <div><dt className="text-muted">Available to sell</dt><dd className="num font-semibold">{formatQty(available.get(v.variant.id) ?? "0")}</dd></div>
+                </dl>
+                <Table head={["Location", "Condition", "Quantity", "Reserved"]} empty={!cells.length && <p className="px-3 py-2 text-muted">No stock recorded.</p>}>
                   {cells.map((c) => <tr key={c.key}><td><Link href={`/locations/view?id=${c.locationId}`}><ShelfChip locationId={c.locationId} /></Link></td>
                     <td>{c.condition === "sellable" ? "Sellable" : <Badge tone="low">{c.condition}</Badge>}{c.batchId && <BatchLabel id={c.batchId} />}</td>
-                    <td className="num">{formatQty(c.shown)} {toUnits(c.pending) !== 0n && <Badge tone="info">pending</Badge>}</td></tr>)}
+                    <td className="num">{formatQty(c.shown)} {toUnits(c.pending) !== 0n && <Badge tone="info">pending</Badge>}</td>
+                    <td className="num">{c.condition === "sellable" && resv.reservedAt(c.variantId, c.locationId) > 0n ? formatQty(resv.at(c.variantId, c.locationId).reserved) : ""}</td></tr>)}
                 </Table>
                 {can("catalogue.edit") && <StockLevels key={String(s?.id ?? "none")} variantId={v.variant.id} current={s ?? null} onSave={async (vals) => { await commit(variantSettings(device.shopId, v.variant.id, s ?? null, vals)); toast.ok("Saved on this device."); }} />}
                 <CostBox variantId={v.variant.id} />

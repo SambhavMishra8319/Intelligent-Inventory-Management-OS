@@ -56,7 +56,14 @@ export const ENTITY_STORES: Record<string, string> = {
   expense_categories: "id",
   expenses: "id, expense_date",
   sync_conflicts: "id, op_id, status",
+  // schema version 2
+  stock_reservations: "id, variant_id, location_id, status, customer_id",
+  stock_reservation_events: "id, reservation_id",
 };
+
+/** Entity stores added after version 1, by the schema version that added them. */
+const ADDED_IN: Record<string, number> = { stock_reservations: 2, stock_reservation_events: 2 };
+const storesAt = (v: number) => Object.fromEntries(Object.entries(ENTITY_STORES).filter(([k]) => (ADDED_IN[k] ?? 1) <= v));
 
 /** Cost entities: stored ONLY encrypted, in cost_vault (D7). */
 export const COST_ENTITIES = ["variant_costs", "sale_item_costs", "purchase_order_item_costs", "purchase_invoices",
@@ -117,7 +124,7 @@ export interface UploadRow { id: string; path: string; blob: Blob; contentType: 
   attempts: number; createdAt: string; productId: string; opId?: string }
 export interface MetaRow { key: string; value: unknown }
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export class ShopDB extends Dexie {
   outbox!: Table<OutboxRow, number>;
@@ -133,7 +140,7 @@ export class ShopDB extends Dexie {
     // strict durability: the commit is on disk before "Saved on this device" is shown
     super(name, { chromeTransactionDurability: "strict" });
     this.version(1).stores({
-      ...ENTITY_STORES,
+      ...storesAt(1),
       outbox: "seq, &opId, status, type",
       effects: "++id, opId, key, variantId, locationId",
       cost_vault: "id, entity",
@@ -143,6 +150,13 @@ export class ShopDB extends Dexie {
       uploads: "id, status",
       meta: "key",
     });
+    // Version 2 adds reservation stores. Rows of new stores were skipped by older app versions during pulls, so the
+    // next pull starts again from the beginning (a re-download that never touches the outbox, effects or vault).
+    this.version(2).stores(Object.fromEntries(Object.entries(ADDED_IN).filter(([, v]) => v === 2).map(([k]) => [k, ENTITY_STORES[k]])))
+      .upgrade(async (tx) => {
+        const cur = await tx.table("meta").get("cursor");
+        if (cur) await tx.table("meta").put({ key: "cursor", value: 0 });
+      });
   }
 
   entity(name: string): Table<Row, string> {

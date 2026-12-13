@@ -6,7 +6,7 @@ import { useCan, useShop } from "@/components/app";
 import { BatchSelect, LocationSelect, ProductPicker } from "@/components/pickers";
 import { ApproverPrompt } from "@/components/approve";
 import { Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Tabs, toast } from "@/components/ui";
-import { useLocations, useStock, type CatalogItem } from "@/modules/data";
+import { useLocations, useReservations, useStock, type CatalogItem } from "@/modules/data";
 import { batchCreate, stockAdjust, stockCondition, stockIn, stockOut, stockTransfer } from "@/modules/ops";
 import { cmp, formatQty, fromUnits, parseQty, toUnits } from "@/lib/money";
 import { SaveError } from "@/offline/commands";
@@ -23,6 +23,7 @@ function Move() {
   const can = useCan();
   const { actor, commit } = useShop();
   const stock = useStock();
+  const resv = useReservations();
   const { info } = useLocations();
   const [mode, setMode] = useState<Mode>((sp.get("mode") as Mode) || "in");
   const [from, setFrom] = useState(sp.get("from") ?? sp.get("location") ?? "");
@@ -55,6 +56,16 @@ function Move() {
     const h = have(l);
     if (h !== null && (mode !== "adjust" || l.dir === "-") && cmp(q, h) > 0)
       problems.push(`${l.item.label}: only ${formatQty(h)} recorded at ${info.get(fromLoc!)?.label}. It may still be saved; the server decides when it syncs.`);
+  }
+  // transfers and write-offs may not take stock reserved for customers (the server refuses them too, D35)
+  if ((mode === "transfer" || mode === "out") && fromLoc) {
+    for (const vid of new Set(lines.map((l) => l.item.variant.id))) {
+      const held = resv.reservedAt(vid, fromLoc);
+      if (held <= 0n) continue;
+      const moving = lines.filter((l) => l.item.variant.id === vid).reduce((t, l) => t + toUnits(parseQty(l.qty) ?? "0"), 0n);
+      const movable = toUnits(stock.qty(vid, fromLoc)) - held;
+      if (moving > movable) problems.push(`${lines.find((l) => l.item.variant.id === vid)!.item.label}: ${formatQty(fromUnits(held, 3))} here is reserved for customers; only ${formatQty(fromUnits(movable < 0n ? 0n : movable, 3))} can be moved. Release or change the reservation first.`);
+    }
   }
   const blocking = problems.filter((p) => !p.includes("may still be saved"));
 

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { COST_ENTITIES, ENTITY_STORES, getMeta, setMeta, type DeviceRecord, type OutboxRow, type ShopDB } from "./db";
+import { COST_ENTITIES, ENTITY_STORES, SCHEMA_VERSION, getMeta, setMeta, type DeviceRecord, type OutboxRow, type ShopDB } from "./db";
 import type { ApplyResult, OpEnvelope } from "./envelope";
 import { recoverInterrupted, APP_VERSION } from "./commands";
 import { pruneEffects } from "./projection";
@@ -283,7 +283,7 @@ export class SyncEngine {
       let page: PullPage;
       try {
         page = await this.withAuth(() => this.transport.pull({ device: this.device.deviceId, secret: this.device.secret, cursor,
-          limit: pageSize, costs: false, meta: { appVersion: APP_VERSION, schemaVersion: 1, pendingCount: pending,
+          limit: pageSize, costs: false, meta: { appVersion: APP_VERSION, schemaVersion: SCHEMA_VERSION, pendingCount: pending,
             deviceTime: new Date(this.now()).toISOString() } }));
       } catch (e) {
         const te = classify(e);

@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Minus, Plus, Printer, Trash2, UserRound, CheckCircle2 } from "lucide-react";
+import { Minus, Plus, Printer, Trash2, UserRound, CheckCircle2, Bookmark } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { ProductPicker, ShelfChip } from "@/components/pickers";
 import { ApproverPrompt, userGrants } from "@/components/approve";
 import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Select, cx, toast } from "@/components/ui";
-import { useLocations, useShopInfo, useStock, taxRateFor, type CatalogItem } from "@/modules/data";
+import { useCatalog, useLocations, useReservations, useShopInfo, useStock, taxRateFor, type CatalogItem } from "@/modules/data";
+import { isHolding, type Reservation } from "@/modules/reservations";
 import { saleComplete, type CartItem, type Payment } from "@/modules/ops";
 import { cartTotals, lineAmounts, type PriceMode } from "@/lib/tax";
 import { cmp, formatINR, formatQty, fromUnits, parseMoney, parseQty, toUnits } from "@/lib/money";
@@ -21,6 +22,9 @@ export default function SellPage() {
   const can = useCan();
   const info = useShopInfo();
   const stock = useStock();
+  const resv = useReservations();
+  const catalog = useCatalog();
+  const [pickReserved, setPickReserved] = useState(false);
   const { list: locs } = useLocations();
   const [items, setItems] = useState<CartItem[]>([]);
   const [customerId, setCustomerId] = useState<string>("");
@@ -44,15 +48,17 @@ export default function SellPage() {
    */
   function pickLocation(variantId: string): string | null {
     const def = settings.find((s) => s.variant_id === variantId && s.shop_id === device.shopId)?.default_location_id as string | undefined;
-    const all = (stock.byVariant.get(variantId) ?? []).filter((c) => c.condition === "sellable" && inShop.has(c.locationId) && toUnits(c.shown) > 0n);
+    // stock reserved for customers is not available to other sales (D33)
+    const free = (c: { shown: string; locationId: string }) => toUnits(c.shown) - resv.reservedAt(variantId, c.locationId);
+    const all = (stock.byVariant.get(variantId) ?? []).filter((c) => c.condition === "sellable" && inShop.has(c.locationId) && free(c) > 0n);
     if (def && all.some((c) => c.locationId === def)) return def;
-    const best = (xs: typeof all) => xs.sort((a, b) => cmp(b.shown, a.shown))[0]?.locationId;
+    const best = (xs: typeof all) => xs.sort((a, b) => (free(b) > free(a) ? 1 : free(b) < free(a) ? -1 : 0))[0]?.locationId;
     return best(all.filter((c) => storage.has(c.locationId))) ?? best(all) ?? def
       ?? locs.find((l) => l.kind === "storage" && !l.archived_at)?.id ?? null;
   }
 
   async function add(it: CatalogItem) {
-    const existing = items.find((i) => i.variantId === it.variant.id && i.discount === "0.00" && i.unitPrice === String(it.variant.selling_price));
+    const existing = items.find((i) => !i.reservationId && i.variantId === it.variant.id && i.discount === "0.00" && i.unitPrice === String(it.variant.selling_price));
     if (existing) { setItems((xs) => xs.map((x) => x === existing ? { ...x, qty: fromUnits(toUnits(x.qty) + toUnits("1"), 3) } : x)); return; }
     const rate = await taxRateFor(db, it.product, registration);
     const price = fromUnits(toUnits(String(it.variant.selling_price ?? 0)));
@@ -71,6 +77,35 @@ export default function SellPage() {
     const have = i.locationId ? stock.qty(i.variantId, i.locationId) : "0";
     return cmp(have, i.qty) < 0;
   });
+  /** per line: physical here, reserved for others, and what this line may take */
+  const lineStock = (i: CartItem) => {
+    if (!i.locationId) return { physical: "0.000", others: 0n, free: "0.000" };
+    const own = i.reservationId ? toUnits(String(resv.list.find((r) => r.id === i.reservationId)?.qty ?? 0)) : 0n;
+    const others = resv.reservedAt(i.variantId, i.locationId) - own;
+    const physical = stock.qty(i.variantId, i.locationId);
+    // all cart lines for the same product and place share the free quantity
+    const f = toUnits(physical) - (others > 0n ? others : 0n);
+    return { physical, others: others > 0n ? others : 0n, free: fromUnits(f < 0n ? 0n : f, 3) };
+  };
+  const usesReserved = items.filter((i) => {
+    const ls = lineStock(i);
+    if (ls.others <= 0n) return false;
+    const sameSpot = items.filter((x) => x.variantId === i.variantId && x.locationId === i.locationId).reduce((t, x) => t + toUnits(x.qty), 0n);
+    return sameSpot > toUnits(ls.free);
+  });
+  const holding = resv.list.filter((r) => isHolding(r, resv.now));
+  function addReserved(r: Reservation) {
+    const it = catalog.byVariant.get(r.variant_id);
+    if (!it || items.some((x) => x.reservationId === r.id)) return;
+    void taxRateFor(db, it.product, registration).then((rate) => {
+      const price = fromUnits(toUnits(String(it.variant.selling_price ?? 0)));
+      setItems((xs) => [...xs, { lineId: uuidv7(), variantId: r.variant_id, batchId: null, locationId: r.location_id, name: it.label, sku: it.variant.sku,
+        hsn: it.product.hsn_code, qty: fromUnits(toUnits(String(r.qty)), 3), unitPrice: price, listPrice: price, discount: "0.00",
+        taxRate: fromUnits(toUnits(rate)), reservationId: r.id }]);
+      if (r.customer_id && !customerId) setCustomerId(r.customer_id);
+    });
+    setPickReserved(false);
+  }
 
   // keyboard: F2 focuses search, F9 pays
   useEffect(() => {
@@ -92,12 +127,16 @@ export default function SellPage() {
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <Card>
           <ProductPicker onPick={add} autoFocus inputRef={searchRef} />
-          <p className="mt-1 text-[12px] text-muted">F2 search · Enter adds the exact barcode match · F9 pay</p>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] text-muted">F2 search · Enter adds the exact barcode match · F9 pay</p>
+            {holding.length > 0 && <Button size="sm" onClick={() => setPickReserved(true)}><Bookmark className="size-3.5" />Reserved orders ({holding.length})</Button>}
+          </div>
           {items.length === 0 ? <Empty title="Scan or search to add items" /> : (
             <ul className="mt-3 divide-y divide-line">
               {items.map((i) => {
                 const a = lineAmounts(i.qty, i.unitPrice, i.discount, i.taxRate, mode);
                 const have = i.locationId ? stock.qty(i.variantId, i.locationId) : "0";
+                const ls = lineStock(i);
                 return (
                   <li key={i.lineId} className="grid grid-cols-[1fr_auto] gap-2 py-2.5" data-testid="cart-line">
                     <div className="min-w-0">
@@ -105,6 +144,8 @@ export default function SellPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-muted">
                         <span>{i.sku}</span><ShelfChip locationId={i.locationId} />
                         <span className={cx(cmp(have, i.qty) < 0 && "text-critical")}>{formatQty(have)} here</span>
+                        {ls.others > 0n && <span className={cx(usesReserved.includes(i) && "text-critical")} data-testid="line-reserved">{formatQty(fromUnits(ls.others, 3))} reserved for others · {formatQty(ls.free)} free</span>}
+                        {i.reservationId && <Badge tone="info">reserved order</Badge>}
                         {i.taxRate !== "0.00" && <span>GST {i.taxRate}%</span>}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -145,16 +186,26 @@ export default function SellPage() {
             </div>
             {short.length > 0 && <div className="mt-3"><Notice tone="low" title="Stock looks short">
               {short.length} line(s) have less stock recorded than sold. The sale will still be saved and a discrepancy recorded for review.</Notice></div>}
+            {usesReserved.length > 0 && <div className="mt-3"><Notice tone="critical" title="Reserved for other customers">
+              {usesReserved.length} line(s) would take stock that is reserved. Lower the quantity, add the customer&apos;s reserved order instead, or release the reservation first.</Notice></div>}
             {overLimit && <div className="mt-3"><Notice tone="low">A discount is above your limit ({limit}%). A manager approves at payment.</Notice></div>}
-            <Button variant="primary" className="mt-3 h-12 w-full text-[16px]" disabled={!items.length || items.some((i) => toUnits(i.qty) <= 0n)} onClick={() => setPay(true)}>Pay (F9)</Button>
+            <Button variant="primary" className="mt-3 h-12 w-full text-[16px]" disabled={!items.length || items.some((i) => toUnits(i.qty) <= 0n) || usesReserved.length > 0} onClick={() => setPay(true)}>Pay (F9)</Button>
           </Card>
         </div>
       </div>
+      <Modal open={pickReserved} onClose={() => setPickReserved(false)} title="Reserved orders">
+        <ul className="divide-y divide-line">{holding.filter((r) => !customerId || r.customer_id === customerId || !r.customer_id).map((r) => (
+          <li key={r.id} className="flex items-center justify-between gap-2 py-2">
+            <span className="min-w-0"><span className="font-medium">{catalog.byVariant.get(r.variant_id)?.label ?? "Product"}</span>
+              <span className="block text-[12px] text-muted">{formatQty(String(r.qty))} · {(customers.find((c) => c.id === r.customer_id)?.name as string) ?? ""}{r.reference ? ` · ${r.reference}` : ""}</span></span>
+            <Button size="sm" disabled={items.some((x) => x.reservationId === r.id)} onClick={() => addReserved(r)}>Add</Button>
+          </li>))}</ul>
+      </Modal>
       <PayDialog open={pay} onClose={() => setPay(false)} total={totals.grandTotal} customer={customers.find((c) => c.id === customerId) ?? null}
         needApproval={overLimit} limit={limit}
         onPaid={async (payments, approver) => {
           const { input, documentNoRef } = saleComplete({ seriesCode: device.seriesCode, actor: actor!.userId, customerId: customerId || null, priceMode: mode,
-            items, payments, approver });
+            items, payments, approver, reservations: resv.list });
           try {
             await commit(input);
             const cash = payments.find((p) => p.method === "cash");

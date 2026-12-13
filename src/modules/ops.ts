@@ -7,6 +7,7 @@ import type { Row } from "@/offline/db";
 import { uuidv7 } from "@/lib/ids";
 import { documentNumber, financialYear, lineAmounts, type PriceMode } from "@/lib/tax";
 import { fromUnits, toUnits } from "@/lib/money";
+import { fulfilledRows, type Reservation } from "./reservations";
 
 const now = () => new Date().toISOString();
 const neg = (q: string) => fromUnits(-toUnits(q), 3);
@@ -156,18 +157,21 @@ const eff = (locationId: string, l: { variantId: string; batchId?: string | null
 
 // ---------------------------------------------------------------- sales
 export interface CartItem { lineId: string; variantId: string; batchId: string | null; locationId: string | null; name: string; sku: string;
-  hsn: string | null; qty: string; unitPrice: string; listPrice: string; discount: string; taxRate: string }
+  hsn: string | null; qty: string; unitPrice: string; listPrice: string; discount: string; taxRate: string;
+  /** the reservation this line fulfils (customer collecting reserved goods) */
+  reservationId?: string | null }
 export interface Payment { method: "cash" | "upi" | "card" | "credit"; amount: string; reference?: string }
 
 export function saleComplete(p: { seriesCode: string; actor: string; customerId: string | null; priceMode: PriceMode; items: CartItem[];
-  payments: Payment[]; notes?: string; approver?: string | null }): { saleId: string; input: CommitInput; documentNoRef: { value: string } } {
+  payments: Payment[]; notes?: string; approver?: string | null; reservations?: Reservation[] }): { saleId: string; input: CommitInput; documentNoRef: { value: string } } {
   const saleId = uuidv7();
   const fy = financialYear();
   const documentNoRef = { value: "" };
   const lines = p.items.map((i) => {
     const a = lineAmounts(i.qty, i.unitPrice, i.discount, i.taxRate, p.priceMode);
     return { id: i.lineId, variantId: i.variantId, batchId: i.batchId, locationId: i.locationId, name: i.name, sku: i.sku, hsn: i.hsn,
-      qty: i.qty, unitPrice: i.unitPrice, discount: i.discount, taxRate: i.taxRate, taxableValue: a.taxable, taxAmount: a.tax, lineTotal: a.total, _gross: a.gross };
+      qty: i.qty, unitPrice: i.unitPrice, discount: i.discount, taxRate: i.taxRate, taxableValue: a.taxable, taxAmount: a.tax, lineTotal: a.total,
+      ...(i.reservationId ? { reservationId: i.reservationId } : {}), _gross: a.gross };
   });
   const sum = (k: "_gross" | "discount" | "taxableValue" | "taxAmount" | "lineTotal") => fromUnits(lines.reduce((t, l) => t + toUnits(l[k]), 0n));
   const totals = { subtotal: sum("_gross"), discountTotal: sum("discount"), taxableTotal: sum("taxableValue"), taxTotal: sum("taxAmount"), grandTotal: sum("lineTotal") };
@@ -202,6 +206,7 @@ export function saleComplete(p: { seriesCode: string; actor: string; customerId:
       taxable_value: l.taxableValue, tax_rate: l.taxRate, tax_amount: l.taxAmount, line_total: l.lineTotal } as Row })),
     ...p.payments.map((x, i) => ({ entity: "sale_payments", row: { id: paymentIds[i], sale_id: saleId, kind: "payment", method: x.method, amount: x.amount,
       reference: x.reference ?? null, occurred_at: at } as Row })),
+    ...fulfilledRows(p.items, p.reservations ?? []).map((r) => ({ entity: "stock_reservations", row: r as Row })),
   ] });
   return { saleId, input, documentNoRef };
 }
