@@ -42,4 +42,8 @@ input, select, textarea { font: inherit; }
   aside, header, nav, .print\:hidden { display: none !important; }
   main { padding: 0 !important; max-width: none !important; }
   body { background: #fff; color: #000; }
+  /* counter receipt (components/receipt.tsx): only the receipt copy, 72 mm on an 80 mm page */
+  html[data-print="receipt"] body > *:not(#print-root) { display: none !important; }
+  html[data-print="receipt"] #print-root > div { margin: 0 0 0 4mm !important; }
 }
+@media screen { #print-root { display: none; } }

@@ -1,5 +1,5 @@
 "use client";
-import { forwardRef, useEffect, useId, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes,
+import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes,
   type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
@@ -7,6 +7,21 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
+/**
+ * Runs one save at a time. A second click while the first save is still running is ignored — the ref catches it even
+ * before React has re-rendered the button as disabled — so a double-click never records a payment or expense twice.
+ */
+export function useSubmitOnce() {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (fn: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true; setBusy(true);
+    try { await fn(); } finally { running.current = false; setBusy(false); }
+  }, []);
+  return { busy, run };
+}
+
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; size?: "sm" | "md" }>(
   function Button({ variant = "secondary", busy, size = "md", className, children, disabled, ...p }, ref) {
     return (

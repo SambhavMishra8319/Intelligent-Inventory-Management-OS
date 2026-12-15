@@ -55,9 +55,11 @@ Section 8 lists changes for offline-first; section 9 lists changes from the arch
 - `serial_numbers` (variant, serial, status, location)
 
 **Stock**
-- `stock_documents` (type, shop, status draft/pending/posted/reversed, reference, reason, approved_by, op_id)
+- `stock_documents` (type, shop, status draft/pending/posted/reversed, reference, reason, reason_code, approved_by, op_id). Type `write_off` with `reason_code` damaged / expired / other is the dedicated write-off of damaged or expired stock (D47); `reason` holds its optional note
 - `inventory_transactions` (document_id, variant, batch, serial, qty > 0, from_location, from_condition, to_location, to_condition, type, user, created_at). **Append only.** No cost columns.
   - Stock in has only `to`; stock out has only `from`; transfer has both. A condition change may keep the same location.
+  - `txn_type` `write_off` leaves from `damaged` or `expired` only (D47).
+- Business dates: `app.business_date(timestamptz)` = the date in Asia/Kolkata (D50). Reports group by it; returns by their own time (D48). Top products = sold in the period minus returned in the period.
 - `inventory_balances` (location, variant, batch, condition, qty >= 0): a cache maintained by posting functions
 - `stock_discrepancies` (op_id, sale_item, variant, location, qty_short, status open / partly_resolved / resolved, detected_at)
 - `discrepancy_resolutions` (discrepancy, qty, method, inbound_txn, outbound_txn, user, note). Append only.
@@ -89,7 +91,10 @@ Section 8 lists changes for offline-first; section 9 lists changes from the arch
 
 **Support**
 - `expense_categories`, `expenses`
-- `notifications`, `attachments`, `audit_logs` (actor, action, entity, before, after, at): append only
+- `attachments`, `audit_logs` (actor, action, entity, before, after, at): append only
+- Notifications (migration 20, D57, D58): `notifications` (shop rows, or organization rows with `shop_id` null; unique per organization, shop, kind and `subject_key`; `audience` permission; optional `recipient_user_id`; `episode`, `raised_at`, `resolved_at`; `link` to the record; `data`, with `money` only for financial audiences), `cost_notifications` (same shape, cost channel only, audience cost.view), `notification_states` (per user: `read_episode`, `dismissed_episode`), `notification_settings` (per shop, or organization-wide with `shop_id` null: `enabled`, `threshold`). Read-only to users through policies built on `app.perm_scopes()` (once per query, D54); written only by the scan and by `notification.mark` / `notification.settings_set`. Kinds and audiences: out of stock and low stock → stock.move; reorder suggestion and overdue order → po.create; supplier payment due → cost.view (organization); overdue customer credit → finance.view (organization); damaged/expired/written-off stock and open discrepancies → stock.adjust; order waiting for approval → po.approve; refused operation → conflict.resolve and the person who recorded it; device with unsent work not syncing → device.manage; daily summary of the previous business day → org.manage (owner). Scheduling (migration 21, D59): `app.notification_scans` (last scan per shop and per organization), `app.notification_scan_runs` (run log), pg_cron job `notifications-scan`
+- Item history (migration 22, D60): `report_item_history(shop, variant, limit)` returns ledger rows newest business event first, ordered by `stock_documents.occurred_at`, `sync_operations.server_seq`, `inventory_transactions.id`; each row carries `entry_no`, `occurred_at`, `created_at` (server), `server_seq`, `user_id`/`user_name`, and running `total_before/after`, `from_before/after`, `to_before/after` (location + condition, batches together). Needs `report.view` in the shop. No table changed.
+- Browser errors (migration 23, D61): `client_errors` (organization, shop, device, person if an active member, kind `error`/`unhandledrejection`/`render`, fingerprint, message ≤ 500, stack ≤ 4,000, path ≤ 200 without query, build, user agent, India `day`, `first_at`, `last_at`, `count`; unique per device, fingerprint and day). Read: `device.manage` in the shop (permission sets, D54). Write: only `report_client_errors` (device secret), 50 per call, 200 rows per device per day, 90-day retention.
 
 ## 4. Main relationships
 ```mermaid
@@ -121,6 +126,9 @@ erDiagram
 - Available stock = `sellable` condition in `storage` locations, minus reservations.
 - Locations holding stock in any condition cannot be archived.
 - Locations: cannot be archived while any balance under them is non-zero; cannot be hard-deleted once referenced; cannot be moved under their own descendant.
+- Damaged customer returns (D49): `sales_return_items.cost_reversed` (true = sellable return, cost of goods put back; false = cost stays a loss; null = recorded before migration 16, put back when restocked). A damaged return enters stock at ledger cost 0. `stock_pool_costs` (location, variant, condition ≠ sellable; restricted to `cost.view`) holds the average carrying cost of a damaged/expired/quarantined pool that differs from the shop average; `app.post_move` takes it for every movement out, re-averages it on every movement in, removes it when the pool empties and re-weights the shop average when such stock is made sellable. Every change writes `cost_adjustments` (reference `pool:<location>:<condition> txn:<ledger id>`). Receipt costing averages only stock at the shop average. `report_profit` returns `damagedReturns`; `report_stock_valuation` values pooled stock at its pool cost (`has_cost`, `pooled_qty`).
+- Supplier recovery (D51): `purchase_return_items.recovery` marks lines that left a pool carried below average; they add nothing to `purchase_return_costs`. `supplier_return_credits` (restricted, append-only; id, supplier, return, amount > 0, credit_date, reference, created_by, op_id, occurred_at) holds each credit the supplier confirmed (`cost.supplier_credit`, partial credits allowed; credit_date defaults to the business date of the operation). `report_profit.inventoryRecovery` = credits by credit_date (in estimated net profit, not revenue); the carrying value of recovery lines counts with `writeOffs` on the return's date. `report_dues` subtracts credits.
+- Mixed damaged stock (D53): a supplier return from a pool that holds zero-value customer returns and shop-damaged units moves the units out at the pool cost (`inventory_transaction_costs`, not provisional); `report_profit` counts that carrying value with the write-offs on the return's business date, and `report_stock_valuation` drops it the same day. Credits stay in `supplier_return_credits` (recovery on `credit_date`).
 - Cost: moving weighted average per shop and variant (Q4). Sale cost is copied to `sale_item_costs`, so later purchases do not rewrite past profit.
 - Inter-shop transfer: dispatch to `transit`, then receive. Shortfalls become adjustments.
 - Document numbers: allocated on the device in the same local transaction as the sale; unique on the server; a voided number is kept, never reused.
@@ -136,6 +144,7 @@ erDiagram
 - `sync_pull` filters by organization, shop and permission, including cost data.
 - `security definer` functions set an empty `search_path`, check `auth.uid()` themselves, and are not executable by anonymous users.
 - Views use `security_invoker = true` so they cannot bypass RLS.
+- Read policies are written as sets evaluated once per query (migration 18, 2026-12-14): `organization_id in (select app.member_orgs())`, `organization_id in (select app.perm_orgs('code'))`, and for shop data `org in app.perm_orgs_all_shops(code)` or (no shop and `org in app.perm_orgs(code)`) or `(org, shop) in app.perm_shops(code)`. These match `app.is_member` / `app.has_perm` exactly. Do not write `(select app.is_member(t.organization_id))` in a policy: it refers to the row, so Postgres runs the function for every row scanned (8.5 s for 14,744 audit rows). `public.rls_policy_check()` (service role only, migration 19) lists any policy that does; `tests/db/rls_performance.test.ts` requires it to be empty.
 
 ## 8. Changes for offline-first
 | Change | Reason |

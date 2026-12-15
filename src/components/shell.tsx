@@ -3,10 +3,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { BarChart3, Bell, Boxes, CloudOff, Home, Lock, MapPin, Menu, MoreHorizontal, Package, RefreshCw, ScanLine, Settings,
+import { BarChart3, Bell, BellRing, Boxes, CloudOff, Home, Lock, MapPin, Menu, MoreHorizontal, Package, RefreshCw, ScanLine, Settings,
   ShoppingCart, Truck, Users, Wallet, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { useApp, useCan, useMeta, useSyncCounts } from "./app";
 import { cx, Toaster } from "./ui";
+import { useNotifications } from "@/modules/notifications";
+import { unreadCount } from "@/modules/notify";
 
 const NAV = [
   { href: "/", label: "Home", icon: Home },
@@ -19,6 +21,7 @@ const NAV = [
   { href: "/money", label: "Money", icon: Wallet, perm: "finance.view" },
   { href: "/reports", label: "Reports", icon: BarChart3, perm: "report.view" },
   { href: "/alerts", label: "Alerts", icon: Bell },
+  { href: "/notifications", label: "Notifications", icon: BellRing },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -73,6 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const shop = useLiveQuery(async () => (db && device ? db.entity("shops").get(device.shopId) : undefined), [db, device?.shopId]);
   const nav = NAV.filter((n) => !n.perm || can(n.perm));
+  const unread = unreadCount(useNotifications().views);
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   const { oldestPending } = useSyncCounts();
   const lastSyncAt = useMeta<string | null>("lastSyncAt", null);
@@ -99,6 +103,9 @@ export function Shell({ children }: { children: ReactNode }) {
               className={cx("flex items-center gap-2.5 rounded-md px-3 py-2 font-medium", active(n.href) ? "bg-primary-soft text-primary" : "text-ink hover:bg-hover")}
               aria-current={active(n.href) ? "page" : undefined}>
               <n.icon className="size-4" aria-hidden />{n.label}
+              {n.href === "/notifications" && unread > 0 && (
+                <span className="num ml-auto rounded-full bg-primary px-1.5 text-[11px] text-primary-ink" data-testid="unread-count"
+                  aria-label={`${unread} unread`}>{unread}</span>)}
             </Link>
           ))}
         </nav>

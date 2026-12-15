@@ -13,6 +13,10 @@ export async function provisionDeviceIdentity(admin: SupabaseClient, deviceId: s
   });
   if (error || !data.user) throw new Error("Could not create device identity: " + (error?.message ?? "unknown"));
   const { error: linkErr } = await admin.rpc("link_device_identity", { p_device: deviceId, p_auth_user: data.user.id });
-  if (linkErr) throw new Error("Could not link device identity: " + linkErr.message);
+  if (linkErr) {
+    // an unlinked identity reaches nothing, but is not left behind either
+    await admin.auth.admin.deleteUser(data.user.id).catch(() => undefined);
+    throw new Error("Could not link device identity: " + linkErr.message);
+  }
   return data.user.id;
 }

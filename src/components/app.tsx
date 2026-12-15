@@ -6,6 +6,7 @@ import { registryDb, shopDb, getMeta, setMeta, type DeviceRecord, type LocalUser
 import { SyncEngine, supabaseTransport, type EngineState } from "@/offline/sync";
 import { commit as commitOp, type ActorSession, type CommitInput } from "@/offline/commands";
 import { lockVault } from "@/offline/vault";
+import { installErrorCapture } from "@/offline/errors";
 import { deviceClient, getUserSession, onUserSession, setUserSession, type UserSession } from "@/lib/supabase/browser";
 
 export type Phase = "loading" | "unregistered" | "locked" | "ready" | "revoked" | "db_error";
@@ -79,6 +80,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const unsub = eng.subscribe(setSync);
     return () => { unsub(); };
   }, [db, device]);
+
+  // D61: uncaught errors on this page are kept on the device and sent with the next sync
+  const actorRef = useRef<string | null>(null);
+  useEffect(() => { actorRef.current = actor?.userId ?? null; }, [actor]);
+  useEffect(() => (db ? installErrorCapture(db, () => actorRef.current) : undefined), [db]);
 
   const runSync = useCallback(async (trigger = "manual") => {
     if (!engine) return;

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCan, useShop } from "@/components/app";
 import { LocationSelect, ShelfChip } from "@/components/pickers";
 import { ApproverPrompt } from "@/components/approve";
-import { Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Select, Table, toast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Select, Table, toast, useSubmitOnce } from "@/components/ui";
 import { useCatalog, useDiscrepancies, useRows } from "@/modules/data";
 import { discrepancyResolve } from "@/modules/ops";
 import { formatQty, fromUnits, parseQty, toUnits, cmp } from "@/lib/money";
@@ -48,18 +48,19 @@ function Resolve({ d, onClose }: { d: Row; onClose: () => void }) {
   const [loc, setLoc] = useState((d.location_id as string) ?? "");
   const [note, setNote] = useState("");
   const [ask, setAsk] = useState(false);
+  const saving = useSubmitOnce();
   const q = parseQty(qty);
   const err = !note.trim() ? "Add a note." : method !== "unexplained" && (!q || toUnits(q) <= 0n || cmp(q, open) > 0) ? `Quantity must be between 0 and ${formatQty(open)}.` :
     method !== "unexplained" && !loc ? "Choose the location." : null;
-  const save = async (approver: string | null) => {
+  const save = (approver: string | null) => saving.run(async () => {
     try {
       await commit(discrepancyResolve(d, method, method === "unexplained" ? null : q, method === "unexplained" ? null : loc, note.trim(), approver));
       toast.ok("Saved on this device."); onClose();
     } catch (e) { toast.error(String((e as Error).message ?? e)); }
-  };
+  });
   return (
     <Modal open onClose={onClose} title="Resolve discrepancy" footer={<><Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={!!err} onClick={() => (can("stock.adjust") ? save(null) : setAsk(true))}>Save</Button></>}>
+      <Button variant="primary" busy={saving.busy} disabled={!!err} onClick={() => (can("stock.adjust") ? void save(null) : setAsk(true))}>Save</Button></>}>
       <div className="flex flex-col gap-3">
         <Field label="What happened?">{(id) => <Select id={id} value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
           <option value="found_stock">Stock was there but not recorded (found stock)</option>

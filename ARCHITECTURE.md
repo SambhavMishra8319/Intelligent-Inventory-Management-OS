@@ -22,7 +22,7 @@ An offline-first PWA. One Next.js application (modular monolith) with Supabase a
 ## 2. Core rules
 1. The device is where work is recorded; the server is where it becomes authoritative.
 2. Supabase can be called directly by any signed-in user, so **the database is the security boundary**.
-3. Every tenant table has Row Level Security.
+3. Every tenant table has Row Level Security. Read policies compare the row's organization (and shop) with permission sets the database evaluates once per query, never a permission function per row (D54; enforced by `rls_policy_check()`).
 4. All business writes, online or offline, go through `apply_operation`, which checks permission, validates, locks and writes in one transaction. Clients cannot write ledger, balance, sale, payment or audit tables.
 5. Local validation is for usability. The server validates again.
 6. Location (where) and stock condition (what state) are separate.
@@ -81,7 +81,8 @@ Details: OFFLINE_FIRST_DESIGN.md, SYNC_PROTOCOL.md, CONFLICT_RESOLUTION.md.
 - **Sale posting:** the device prices and numbers the bill. The server checks arithmetic, tax version and discount permission, locks stock, allocates cost and records it. A completed sale with stock shortfall is recorded, with the shortfall as a separate discrepancy; other stock operations that exceed stock are held.
 - **Barcode input:** USB scanners type like keyboards; ZXing is for cameras (needs HTTPS or localhost). Both work offline.
 - **Location QR labels:** a URL with an opaque ID, resolved from local data. Generated offline.
-- **Alerts:** computed on the device for stock and expiry so they work offline; the server computes them too for notifications.
+- **Alerts:** computed on the device for stock and expiry so they work offline.
+- **Notifications (D57):** in-app only. The server derives them from the records during each device's sync (`notifications_refresh`, at most once a minute per shop), deduplicated per subject; devices pull them like any record (supplier money on the cost channel) and filter them by the signed-in person's permissions. Read/dismiss and settings go through the outbox. The scan writes only notification tables. A pg_cron job inside the database runs the same scan every 15 minutes (D59), so notifications stay current when no device syncs.
 - **AI (later):** read-only typed queries run as the asking user. Writes are proposals a person approves. Online only.
 
 ## 7. Security
@@ -174,3 +175,5 @@ POS (desktop)
 Every screen also shows the sync indicator and pending count in the header.
 
 Every screen defines loading, empty, error, offline and success states. The dashboard shows a card only once real data exists for it.
+
+**Error monitoring (D61).** Uncaught browser errors are kept on each device and sent with its sync into `client_errors` (no outside service); the Owner sees them in Admin → Devices → App errors. Not covered: uptime of the hosted app and server-side logs (Supabase's own logs in the dashboard); an outside uptime check is a production decision.

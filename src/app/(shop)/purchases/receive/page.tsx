@@ -1,4 +1,6 @@
 "use client";
+import { businessDate } from "@/lib/dates";
+import { STOCK_CONDITIONS } from "@/lib/conditions";
 import { VaultUnlockInline } from "@/components/vault-unlock";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -35,7 +37,7 @@ function Receive() {
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [lines, setLines] = useState<RLine[]>([]);
-  const [invoice, setInvoice] = useState({ no: "", date: new Date().toISOString().slice(0, 10), amount: "", tax: "" });
+  const [invoice, setInvoice] = useState({ no: "", date: businessDate(), amount: "", tax: "" });
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -123,7 +125,7 @@ function Receive() {
                 {!l.batchId && <Input aria-label="New batch" placeholder="New batch no." className="w-32" value={l.newBatch} onChange={(e) => upd(l.key, { newBatch: e.target.value })} />}
                 {!l.batchId && l.item.product.track_expiry && <Input aria-label="Expiry" type="date" className="w-40" value={l.expiry} onChange={(e) => upd(l.key, { expiry: e.target.value })} />}</>)}
               <Select aria-label="Condition" className="w-32" value={l.condition} onChange={(e) => upd(l.key, { condition: e.target.value })}>
-                {["sellable", "damaged", "expired", "quarantine"].map((c) => <option key={c}>{c}</option>)}</Select>
+                {STOCK_CONDITIONS.map((c) => <option key={c}>{c}</option>)}</Select>
               <Input aria-label="Quantity" className="w-24 text-right num" placeholder="Qty" value={l.qty} onChange={(e) => upd(l.key, { qty: e.target.value })} />
               {!isReturn && can("cost.view") && unlocked && <Input aria-label="Unit cost" className="w-28 text-right num" placeholder="Cost ₹" value={l.cost} onChange={(e) => upd(l.key, { cost: e.target.value })} />}
               <Button variant="ghost" aria-label="Remove" onClick={() => setLines(lines.filter((x) => x.key !== l.key))}><Trash2 className="size-4" /></Button>

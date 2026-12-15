@@ -89,6 +89,12 @@ export function parseQty(input: string, allowDecimal = true): Dec | null {
   if (toUnits(s) <= 0n) return null;
   return qty(s);
 }
+/** A stock setting or opening quantity: zero or positive, at most 3 decimals ("0" means none). Not for movements. */
+export function parseQtyOrZero(input: string): Dec | null {
+  const s = input.trim();
+  if (!/^\d+(\.\d{1,3})?$/.test(s)) return null;
+  return qty(s);
+}
 export function parseMoney(input: string, allowZero = true): Dec | null {
   const s = input.trim();
   if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;

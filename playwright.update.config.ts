@@ -10,5 +10,5 @@ export default defineConfig({
   timeout: 900_000,
   expect: { timeout: 20_000 },
   reporter: [["list"]],
-  use: { baseURL: "http://localhost:3000", actionTimeout: 20_000, navigationTimeout: 30_000 },
+  use: { baseURL: `http://localhost:${process.env.E2E_PORT ?? 3000}`, actionTimeout: 20_000, navigationTimeout: 30_000 },
 });

@@ -13,3 +13,4 @@ supabase/.branches
 supabase/.temp
 public/sw.js
 .e2e-profile/
+test-reports-archive/

@@ -59,15 +59,20 @@ export const ENTITY_STORES: Record<string, string> = {
   // schema version 2
   stock_reservations: "id, variant_id, location_id, status, customer_id",
   stock_reservation_events: "id, reservation_id",
+  // schema version 3: in-app notifications (D57). Supplier money notifications are cost data: cost_vault only.
+  notifications: "id, kind, shop_id",
+  notification_states: "id, notification_id, user_id",
+  notification_settings: "id, kind, shop_id",
 };
 
 /** Entity stores added after version 1, by the schema version that added them. */
-const ADDED_IN: Record<string, number> = { stock_reservations: 2, stock_reservation_events: 2 };
+const ADDED_IN: Record<string, number> = { stock_reservations: 2, stock_reservation_events: 2,
+  notifications: 3, notification_states: 3, notification_settings: 3 };
 const storesAt = (v: number) => Object.fromEntries(Object.entries(ENTITY_STORES).filter(([k]) => (ADDED_IN[k] ?? 1) <= v));
 
 /** Cost entities: stored ONLY encrypted, in cost_vault (D7). */
 export const COST_ENTITIES = ["variant_costs", "sale_item_costs", "purchase_order_item_costs", "purchase_invoices",
-  "purchase_return_costs", "supplier_payments", "supplier_products"] as const;
+  "purchase_return_costs", "supplier_payments", "supplier_products", "supplier_return_credits", "cost_notifications"] as const;
 
 export type OutboxStatus = "pending" | "syncing" | "synced" | "failed" | "superseded" | "discarded";
 
@@ -124,7 +129,7 @@ export interface UploadRow { id: string; path: string; blob: Blob; contentType: 
   attempts: number; createdAt: string; productId: string; opId?: string }
 export interface MetaRow { key: string; value: unknown }
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export class ShopDB extends Dexie {
   outbox!: Table<OutboxRow, number>;
@@ -156,6 +161,12 @@ export class ShopDB extends Dexie {
       .upgrade(async (tx) => {
         const cur = await tx.table("meta").get("cursor");
         if (cur) await tx.table("meta").put({ key: "cursor", value: 0 });
+      });
+    // Version 3 adds notification stores, and cost_notifications in the vault: both pulls start again (same reason).
+    this.version(3).stores(Object.fromEntries(Object.entries(ADDED_IN).filter(([, v]) => v === 3).map(([k]) => [k, ENTITY_STORES[k]])))
+      .upgrade(async (tx) => {
+        if (await tx.table("meta").get("cursor")) await tx.table("meta").put({ key: "cursor", value: 0 });
+        if (await tx.table("meta").get("costCursor")) await tx.table("meta").put({ key: "costCursor", value: 0 });
       });
   }
 

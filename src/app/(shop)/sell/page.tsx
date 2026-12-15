@@ -5,6 +5,7 @@ import { Minus, Plus, Printer, Trash2, UserRound, CheckCircle2, Bookmark } from 
 import { useCan, useShop } from "@/components/app";
 import { ProductPicker, ShelfChip } from "@/components/pickers";
 import { ApproverPrompt, userGrants } from "@/components/approve";
+import { Receipt, printReceipt } from "@/components/receipt";
 import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Select, cx, toast } from "@/components/ui";
 import { useCatalog, useLocations, useReservations, useShopInfo, useStock, taxRateFor, type CatalogItem } from "@/modules/data";
 import { isHolding, type Reservation } from "@/modules/reservations";
@@ -15,7 +16,7 @@ import { uuidv7 } from "@/lib/ids";
 import { SaveError } from "@/offline/commands";
 import type { Row } from "@/offline/db";
 
-type Done = { documentNo: string; total: string; change: string; items: CartItem[]; payments: Payment[]; customer: string | null; at: string; mode: PriceMode };
+type Done = { documentNo: string; total: string; change: string; tendered?: string | null; items: CartItem[]; payments: Payment[]; customer: string | null; at: string; mode: PriceMode };
 
 export default function SellPage() {
   const { db, device, actor, commit } = useShop();
@@ -67,12 +68,14 @@ export default function SellPage() {
   }
   const update = (id: string, patch: Partial<CartItem>) => setItems((xs) => xs.map((x) => (x.lineId === id ? { ...x, ...patch } : x)));
   const totals = useMemo(() => cartTotals(items.map((i) => ({ qty: i.qty, unitPrice: i.unitPrice, discount: i.discount, taxRate: i.taxRate })), mode), [items, mode]);
-  const overLimit = items.some((i) => {
+  // the server's rule, compared exactly: discount / gross × 100 > limit, or a price cut below the list price by more than limit %
+  const exceeds = (pct: number) => items.some((i) => {
     const gross = toUnits(lineAmounts(i.qty, i.unitPrice, i.discount, i.taxRate, mode).gross);
-    const discPct = gross > 0n ? Number(toUnits(i.discount) * 10000n / gross) / 100 : 0;
-    const pricePct = toUnits(i.listPrice) > 0n && toUnits(i.unitPrice) < toUnits(i.listPrice) ? Number((toUnits(i.listPrice) - toUnits(i.unitPrice)) * 10000n / toUnits(i.listPrice)) / 100 : 0;
-    return discPct > limit || pricePct > limit;
+    const lim = BigInt(Math.round(pct * 100));
+    const list = toUnits(i.listPrice), unit = toUnits(i.unitPrice);
+    return (gross > 0n && toUnits(i.discount) * 10000n > lim * gross) || (list > 0n && unit < list && (list - unit) * 10000n > lim * list);
   });
+  const overLimit = exceeds(limit);
   const short = items.filter((i) => {
     const have = i.locationId ? stock.qty(i.variantId, i.locationId) : "0";
     return cmp(have, i.qty) < 0;
@@ -122,7 +125,7 @@ export default function SellPage() {
   }, [items.length]);
 
   if (!can("sale.create")) return <Notice tone="critical">You do not have permission to sell.</Notice>;
-  if (done) return <Receipt d={done} shopName={(info?.shop?.name as string) ?? ""} onNew={() => { setDone(null); setItems([]); setCustomerId(""); }} />;
+  if (done) return <Done d={done} shopName={(info?.shop?.name as string) ?? ""} onNew={() => { setDone(null); setItems([]); setCustomerId(""); }} />;
 
   return (
     <div>
@@ -206,7 +209,7 @@ export default function SellPage() {
           </li>))}</ul>
       </Modal>
       <PayDialog open={pay} onClose={() => setPay(false)} total={totals.grandTotal} customer={customers.find((c) => c.id === customerId) ?? null}
-        needApproval={overLimit} limit={limit}
+        needApproval={overLimit} limit={limit} approverAllows={(pct) => !exceeds(pct)}
         onPaid={async (payments, approver) => {
           const { input, documentNoRef } = saleComplete({ seriesCode: device.seriesCode, actor: actor!.userId, customerId: customerId || null, priceMode: mode,
             items, payments, approver, reservations: resv.list });
@@ -214,7 +217,7 @@ export default function SellPage() {
             await commit(input);
             const cash = payments.find((p) => p.method === "cash");
             const tendered = (cash as Payment & { tendered?: string })?.tendered;
-            setDone({ documentNo: documentNoRef.value, total: totals.grandTotal, change: tendered ? fromUnits(toUnits(tendered) - toUnits(cash!.amount)) : "0.00",
+            setDone({ documentNo: documentNoRef.value, total: totals.grandTotal, change: tendered ? fromUnits(toUnits(tendered) - toUnits(cash!.amount)) : "0.00", tendered: tendered ?? null,
               items, payments, customer: (customers.find((c) => c.id === customerId)?.name as string) ?? null, at: new Date().toISOString(), mode });
             setPay(false);
             toast.ok(`Saved on this device: ${documentNoRef.value}`);
@@ -243,8 +246,8 @@ function MoneyInput({ label, value, onChange, disabled }: { label: string; value
   );
 }
 
-function PayDialog({ open, onClose, total, customer, onPaid, needApproval, limit }: { open: boolean; onClose: () => void; total: string; customer: Row | null;
-  needApproval: boolean; limit: number; onPaid: (p: Payment[], approver: string | null) => Promise<void> }) {
+function PayDialog({ open, onClose, total, customer, onPaid, needApproval, limit, approverAllows }: { open: boolean; onClose: () => void; total: string; customer: Row | null;
+  needApproval: boolean; limit: number; approverAllows: (limitPct: number) => boolean; onPaid: (p: Payment[], approver: string | null) => Promise<void> }) {
   const [method, setMethod] = useState<Payment["method"] | "split">("cash");
   const [tendered, setTendered] = useState("");
   const [split, setSplit] = useState<Record<string, string>>({ cash: "", upi: "", card: "", credit: "" });
@@ -291,12 +294,14 @@ function PayDialog({ open, onClose, total, customer, onPaid, needApproval, limit
       {err && <p className="mt-3 text-[13px] text-critical" role="alert">{err}</p>}
       {approver && <p className="mt-2 text-[13px] text-ok">Discount approved.</p>}
       <ApproverPrompt open={ask} onClose={() => setAsk(false)} perm="sale.discount" reason={`A discount is above the ${limit}% limit.`}
+        check={(g) => approverAllows(g.discount) ? null : `The discount is above this person's limit too (${g.discount}%).`}
         onApproved={(u) => { setApprover(u); setAsk(false); void go(u); }} />
     </Modal>
   );
 }
 
-function Receipt({ d, shopName, onNew }: { d: Done; shopName: string; onNew: () => void }) {
+function Done({ d, shopName, onNew }: { d: Done; shopName: string; onNew: () => void }) {
+  const t = cartTotals(d.items.map((i) => ({ qty: i.qty, unitPrice: i.unitPrice, discount: i.discount, taxRate: i.taxRate })), d.mode);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); onNew(); } };
     window.addEventListener("keydown", h);
@@ -306,23 +311,12 @@ function Receipt({ d, shopName, onNew }: { d: Done; shopName: string; onNew: () 
     <div className="mx-auto max-w-md">
       <div className="print:hidden"><Notice tone="ok" title={`Sale ${d.documentNo} saved on this device`}>
         <CheckCircle2 className="inline size-4" /> It will sync automatically. {toUnits(d.change) > 0n && <strong>Give change: {formatINR(d.change)}</strong>}</Notice></div>
-      <Card className="mt-3 print:border-0">
-        <div id="receipt" className="font-mono text-[12px]">
-          <p className="text-center text-[14px] font-semibold">{shopName}</p>
-          <p className="text-center">BILL · {d.documentNo}</p>
-          <p className="text-center">{new Date(d.at).toLocaleString("en-IN")}</p>
-          {d.customer && <p>Customer: {d.customer}</p>}
-          <hr className="my-2 border-dashed border-line" />
-          {d.items.map((i) => { const a = lineAmounts(i.qty, i.unitPrice, i.discount, i.taxRate, d.mode); return (
-            <div key={i.lineId} className="flex justify-between gap-2"><span className="truncate">{formatQty(i.qty)} × {i.name}</span><span className="num">{formatINR(a.total)}</span></div>); })}
-          <hr className="my-2 border-dashed border-line" />
-          <div className="flex justify-between font-semibold"><span>TOTAL</span><span className="num">{formatINR(d.total)}</span></div>
-          {d.payments.map((p, i) => <div key={i} className="flex justify-between"><span className="uppercase">{p.method}</span><span className="num">{formatINR(p.amount)}</span></div>)}
-          <p className="mt-2 text-center text-[11px]">This is a bill, not a tax invoice.</p>
-        </div>
-      </Card>
+      <Card className="mt-3 print:border-0"><Receipt d={{ shopName, documentNo: d.documentNo, at: d.at, customer: d.customer,
+        lines: d.items.map((i) => { const a = lineAmounts(i.qty, i.unitPrice, i.discount, i.taxRate, d.mode);
+          return { name: i.name, qty: i.qty, unitPrice: i.unitPrice, discount: i.discount, taxRate: i.taxRate, tax: a.tax, total: a.total }; }),
+        discountTotal: t.discountTotal, taxTotal: t.taxTotal, total: d.total, payments: d.payments, tendered: d.tendered, change: d.change }} /></Card>
       <div className="mt-3 flex gap-2 print:hidden">
-        <Button onClick={() => window.print()}><Printer className="size-4" />Print</Button>
+        <Button onClick={printReceipt}><Printer className="size-4" />Print</Button>
         <Button variant="primary" className="flex-1" onClick={onNew} autoFocus>New bill (Enter)</Button>
       </div>
     </div>

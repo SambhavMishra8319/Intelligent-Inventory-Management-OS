@@ -81,7 +81,7 @@ function Count() {
                 <td>{item?.label ?? "Unknown"}</td>
                 <td>{l.condition === "sellable" ? "Sellable" : <Badge tone="low">{l.condition}</Badge>}</td>
                 <td className="num">{formatQty(l.expected)}</td>
-                <td><Input aria-label={`Counted ${item?.label}`} className="w-24 text-right num" inputMode="decimal" value={counted[l.key] ?? ""}
+                <td><Input aria-label={`Counted ${item?.label}${l.condition === "sellable" ? "" : ` (${l.condition})`}`} className="w-24 text-right num" inputMode="decimal" value={counted[l.key] ?? ""}
                   onChange={(e) => setCounted({ ...counted, [l.key]: e.target.value })} /></td>
                 <td className="num">{diff === null ? "" : toUnits(diff) === 0n ? <Badge tone="ok">matches</Badge> : <Badge tone={toUnits(diff) < 0n ? "critical" : "low"}>{toUnits(diff) > 0n ? "+" : ""}{formatQty(diff)}</Badge>}</td>
               </tr>

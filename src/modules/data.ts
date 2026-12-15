@@ -1,4 +1,5 @@
 "use client";
+import { businessDate } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useApp } from "@/components/app";
@@ -147,7 +148,7 @@ export function useShopInfo() {
 /** Tax rate for a product on a date, from local tax data. Charged only when registration is 'regular' (D18). */
 export async function taxRateFor(db: ShopDB, product: Product | undefined, registration: string | undefined, on = new Date()): Promise<string> {
   if (registration !== "regular" || !product?.tax_category_id) return "0";
-  const day = on.toISOString().slice(0, 10);
+  const day = businessDate(on);          // the server uses the date in India too
   const rates = (await db.entity("tax_rates").where("tax_category_id").equals(product.tax_category_id).toArray())
     .filter((r) => (r.valid_from as string) <= day && (!r.valid_to || (r.valid_to as string) >= day))
     .sort((a, b) => String(b.valid_from).localeCompare(String(a.valid_from)));

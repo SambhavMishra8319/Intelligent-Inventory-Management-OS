@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { admin, signIn, PASSWORD } from "../db/helpers";
 
-export const BASE = "http://localhost:3000";
+export const E2E_PORT = Number(process.env.E2E_PORT ?? 3000);
+export const BASE = `http://localhost:${E2E_PORT}`;
 export const PIN = "4826";
 
 /** A real Chromium profile on disk, so closing and relaunching is a full browser restart with the same storage. */

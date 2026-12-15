@@ -1,4 +1,5 @@
 "use client";
+import { businessDate } from "@/lib/dates";
 import { useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -16,7 +17,7 @@ export default function SalesPage() {
   const customers = useRows("customers");
   const pendingIds = useLiveQuery(async () => new Set((await db!.outbox.where("type").equals("sale.complete").toArray())
     .filter((o) => o.status !== "synced").map((o) => (o.envelope?.payload as { saleId?: string })?.saleId)), [db]) ?? new Set();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDate();
   const [from, setFrom] = useState(today); const [to, setTo] = useState(today); const [q, setQ] = useState("");
   const name = (id: unknown) => customers?.find((c) => c.id === id)?.name as string | undefined;
   const list = (sales ?? []).filter((s) => { const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(s.occurred_at as string)); return d >= from && d <= to; })

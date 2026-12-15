@@ -2,6 +2,7 @@
  * Client-side command builders: one per server operation (payload shapes mirror the SQL handlers).
  * Each returns a CommitInput with optimistic local rows and stock effects; the server is the authority.
  */
+import { businessDate } from "@/lib/dates";
 import type { CommitInput, StockEffect } from "@/offline/commands";
 import type { Row } from "@/offline/db";
 import { uuidv7 } from "@/lib/ids";
@@ -47,13 +48,17 @@ export const locationRestore = (loc: Row): CommitInput => ({ type: "location.res
 export interface VariantDraft { id: string; is_default: boolean; name: string | null; sku: string; selling_price: string; mrp: string | null;
   price_includes_tax: boolean; attributes: Record<string, string>; barcodes: string[] }
 
+/** With settings and the shop, the default variant's stock settings are also written on the device (alerts work offline). */
 export function productCreate(id: string, fields: Record<string, unknown>, variants: VariantDraft[],
-  settings?: { min_stock?: string; max_stock?: string | null; reorder_qty?: string; default_location_id?: string | null }): CommitInput {
+  settings?: { min_stock?: string; max_stock?: string | null; reorder_qty?: string; default_location_id?: string | null }, shopId?: string): CommitInput {
   const rows: CommitInput["rows"] = [{ entity: "products", row: { id, ...fields, archived_at: null, image_path: null, updated_at: now() } as Row }];
   for (const v of variants) {
     const { barcodes, ...vf } = v;
     rows.push({ entity: "product_variants", row: { ...vf, product_id: id, archived_at: null } as Row });
     for (const b of barcodes) rows.push({ entity: "product_barcodes", row: { id: uuidv7(), variant_id: v.id, barcode: b } });
+  }
+  if (settings && shopId && variants[0]) {
+    rows.push({ entity: "shop_variant_settings", row: { id: uuidv7(), shop_id: shopId, variant_id: variants[0].id, ...settings } });
   }
   return { type: "product.create", payload: { id, fields, variants, ...(settings ? { settings } : {}) }, summary: `Add product ${fields.name}`, rows };
 }
@@ -103,6 +108,15 @@ export function stockOut(actor: string, lines: StockLine[], reason: string, appr
   return { type: "stock.out", payload: { documentId, reason, lines: lines.map(clean) }, approverUserId: approver ?? null,
     summary: `Stock out: ${lines.length} line(s) — ${reason}`, effects: lines.map((l) => eff(l.locationId, l, neg(l.qty))),
     rows: [{ entity: "stock_documents", row: stockDoc(documentId, "stock_out", null, reason, actor) }] };
+}
+/** Dedicated write-off of damaged or expired stock (D47): never takes sellable stock. */
+export function stockWriteOff(actor: string, lines: (StockLine & { condition: "damaged" | "expired" })[], reasonCode: "damaged" | "expired" | "other",
+  note: string, approver?: string | null): CommitInput {
+  const documentId = uuidv7();
+  const text = note.trim() || null;
+  return { type: "stock.write_off", payload: { documentId, reasonCode, note: text, lines: lines.map(clean) }, approverUserId: approver ?? null,
+    summary: `Write-off (${reasonCode}): ${lines.length} line(s)${text ? ` — ${text}` : ""}`, effects: lines.map((l) => eff(l.locationId, l, neg(l.qty))),
+    rows: [{ entity: "stock_documents", row: { ...stockDoc(documentId, "write_off", null, text, actor), reason_code: reasonCode } }] };
 }
 export function stockTransfer(actor: string, lines: (StockLine & { toLocationId: string })[], reference = ""): CommitInput {
   const documentId = uuidv7();
@@ -216,6 +230,7 @@ const snake = (t: Record<string, string>) => ({ subtotal: t.subtotal, discount_t
 export function saleReturn(p: { seriesCode: string; sale: Row; reason: string; refundMethod: string; approver?: string | null;
   lines: { item: Row; qty: string; restock: "sellable" | "damaged" | "none"; locationId: string | null }[] }) {
   const returnId = uuidv7();
+  const refundPaymentId = uuidv7();   // stable: rows may be read more than once
   const fy = financialYear();
   const docRef = { value: "" };
   let total = 0n;
@@ -239,9 +254,13 @@ export function saleReturn(p: { seriesCode: string; sale: Row; reason: string; r
     },
     rows: [],
   };
+  const at = now();
   Object.defineProperty(input, "rows", { enumerable: true, get: () => [
     { entity: "sales_returns", row: { id: returnId, sale_id: p.sale.id, document_no: docRef.value, reason: p.reason, refund_total: fromUnits(total),
-      refund_method: p.refundMethod, occurred_at: now() } as Row },
+      refund_method: p.refundMethod, occurred_at: at } as Row },
+    // the refund as the server records it (a payment of kind "refund"), so cash and dues on this device include it before sync
+    { entity: "sale_payments", row: { id: refundPaymentId, sale_id: p.sale.id, return_id: returnId, kind: "refund", method: p.refundMethod,
+      amount: fromUnits(total), reference: null, occurred_at: at } as Row },
     ...p.lines.map((l) => ({ entity: "sale_items", row: { ...l.item, qty_returned: fromUnits(toUnits(String(l.item.qty_returned ?? 0)) + toUnits(l.qty), 3) } as Row })),
   ] });
   return { returnId, input, refundTotal: fromUnits(total) };
@@ -311,7 +330,11 @@ export const costPoPrices = (poId: string, items: { poItemId: string; unitCost: 
 export const costPurchaseInvoice = (p: { supplierId: string; receiptId: string | null; invoiceNo: string; invoiceDate: string; dueDate: string | null; amount: string; taxAmount: string }): CommitInput =>
   ({ type: "cost.purchase_invoice", payload: { id: uuidv7(), ...p }, summary: `Supplier invoice ${p.invoiceNo}` });
 export const costSupplierPayment = (p: { supplierId: string; amount: string; method: string; reference: string; paidAt: string; allocations: { invoiceId: string; amount: string }[] }): CommitInput =>
-  ({ type: "cost.supplier_payment", payload: { id: uuidv7(), ...p }, summary: `Supplier payment ₹${p.amount}` });
+  ({ type: "cost.supplier_payment", payload: { id: uuidv7(), ...p }, summary: "Supplier payment" });   // no amount: summaries are stored unencrypted (D7)
+/** D51: a credit the supplier confirmed for a return of damaged customer returns (inventory-loss recovery). Partial credits allowed. */
+export const costSupplierCredit = (p: { returnId: string; amount: string; creditDate: string; reference: string }): CommitInput =>
+  ({ type: "cost.supplier_credit", payload: { id: uuidv7(), returnId: p.returnId, amount: p.amount, creditDate: p.creditDate, reference: p.reference.trim() || null },
+     summary: "Supplier credit" });   // no amount: summaries are stored unencrypted (D7)
 export const costSupplierPrice = (supplierId: string, variantId: string, price: string, supplierSku: string): CommitInput =>
   ({ type: "cost.supplier_price", payload: { supplierId, variantId, price, supplierSku }, summary: "Supplier price" });
 
@@ -326,5 +349,5 @@ export const expenseReverse = (e: Row, reason: string): CommitInput => {
   const id = uuidv7();
   return { type: "expense.reverse", payload: { id, reversalOf: e.id, reason }, summary: `Reverse expense ₹${e.amount}`,
     rows: [{ entity: "expenses", row: { ...e, id, amount: fromUnits(-toUnits(String(e.amount))), reversal_of: e.id, note: reason,
-      expense_date: new Date().toISOString().slice(0, 10) } }] };
+      expense_date: businessDate() } }] };
 };

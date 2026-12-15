@@ -4,6 +4,11 @@ import type { ApplyResult, OpEnvelope } from "./envelope";
 import { recoverInterrupted, APP_VERSION } from "./commands";
 import { pruneEffects } from "./projection";
 import { decryptPayload, putCostRows, vaultUnlocked } from "./vault";
+import { forgetSent, queuedErrors, type ClientError } from "./errors";
+
+/** Stores whose rows the server creates with its own ids (see dropReplacedProvisionalRows). */
+// shop_variant_settings: the server upserts by (shop, variant) under its own id, so the device copy is provisional too
+export const SERVER_ID_STORES = ["sale_payments", "product_barcodes", "shop_variant_settings", "notification_states", "notification_settings"];
 
 /** SYNC_PROTOCOL v1 client: push in device order, then pull by cursor; every step resumable. */
 
@@ -25,6 +30,10 @@ export interface Transport {
   deviceStatus(device: string, secret: string): Promise<{ status: string; reason?: string }>;
   upload?(path: string, blob: Blob, contentType: string): Promise<void>;
   reauth?(): Promise<void>;
+  /** Asks the server to bring this shop's notifications up to date (D57); they then arrive with the pull. */
+  refreshNotifications?(device: string, secret: string): Promise<{ scanned: boolean }>;
+  /** Sends browser errors kept on this device (D61). */
+  reportErrors?(device: string, secret: string, errors: ClientError[]): Promise<{ accepted: number; dropped: number }>;
 }
 
 export function classify(err: unknown): TransportError {
@@ -56,6 +65,8 @@ export function supabaseTransport(client: SupabaseClient, reauth?: () => Promise
       p_meta: a.meta, p_costs: a.costs }),
     ping: (d, s) => call("sync_ping", { p_device: d, p_secret: s }),
     deviceStatus: (d, s) => call("device_status", { p_device: d, p_secret: s }),
+    refreshNotifications: (d, s) => call("notifications_refresh", { p_device: d, p_secret: s }),
+    reportErrors: (d, s, errors) => call("report_client_errors", { p_device: d, p_secret: s, p_errors: errors }),
     upload: async (path, blob, contentType) => {
       const { error } = await client.storage.from("product-images").upload(path, blob, { contentType, upsert: false });
       if (error) throw classify(error);
@@ -141,11 +152,14 @@ export class SyncEngine {
 
       await this.push(report);
       if (report.offline) return report;
+      await this.refreshNotifications(report);
+      if (report.offline) return report;
       await this.pull(report);
       if (report.offline) return report;
       await this.pullCosts();
       await this.uploads();
       await this.housekeeping();
+      await this.reportErrors();
       report.ok = report.failed === 0;
       await setMeta(this.db, "lastSyncAt", new Date(this.now()).toISOString());
       await setMeta(this.db, "lastSyncError", null);
@@ -294,9 +308,51 @@ export class SyncEngine {
       await this.applyPage(page);
       report.pulled += page.changes.length;
       cursor = page.nextCursor;
-      if (!page.hasMore) break;
+      if (!page.hasMore) { await this.dropReplacedProvisionalRows(cursor); break; }
     }
     await pruneEffects(this.db, cursor);
+  }
+
+  /**
+   * For stores where the server creates rows with its own ids (payments of a sale or a return, barcodes), the device's
+   * provisional copies would stay next to the server's rows and be counted twice. Once the pull has caught up, copies made
+   * by operations that are no longer pending or failed are dropped; the server's rows have replaced them.
+   */
+  private async dropReplacedProvisionalRows(cursor: number) {
+    const open = new Set((await this.db.outbox.where("status").anyOf("pending", "syncing", "failed").toArray()).map((o) => o.opId));
+    const seq = new Map((await this.db.outbox.where("status").equals("synced").toArray()).map((o) => [o.opId, o.serverSeq ?? null]));
+    await this.db.transaction("rw", SERVER_ID_STORES.map((t) => this.db.table(t)), async () => {
+      for (const t of SERVER_ID_STORES) {
+        await this.db.table(t).filter((r) => typeof r._op === "string" && !open.has(r._op) && (seq.get(r._op) ?? 0) <= cursor).delete();
+      }
+    });
+  }
+
+  /**
+   * Notifications are derived on the server after this device's work has arrived, then pulled like any record. A server
+   * error here never fails the sync (notifications are advisory); it is logged in the Sync Centre history.
+   */
+  private async refreshNotifications(report: SyncReport) {
+    if (!this.transport.refreshNotifications) return;
+    try {
+      await this.withAuth(() => this.transport.refreshNotifications!(this.device.deviceId, this.device.secret));
+    } catch (e) {
+      const te = classify(e);
+      if (te.kind === "network") { report.offline = true; report.message = "Offline: server not reachable"; return; }
+      await this.db.sync_log.add({ at: new Date(this.now()).toISOString(), kind: "notifications", ok: false, detail: te.message })
+        .catch(() => undefined);
+    }
+  }
+
+  /** Browser errors kept on the device go to the server last; a failure leaves them queued and never fails the sync (D61). */
+  private async reportErrors() {
+    if (!this.transport.reportErrors) return;
+    try {
+      const queued = await queuedErrors(this.db);
+      if (!queued.length) return;
+      await this.withAuth(() => this.transport.reportErrors!(this.device.deviceId, this.device.secret, queued));
+      await forgetSent(this.db, queued);
+    } catch { /* kept for the next sync */ }
   }
 
   /** One page and its cursor are written together, so an interrupted pull resumes from the last full page. */

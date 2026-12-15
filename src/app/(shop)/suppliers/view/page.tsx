@@ -20,17 +20,18 @@ function View() {
   const invoices = (useCosts<{ id: string; supplier_id: string; invoice_no: string; invoice_date: string; due_date: string | null; amount: string }>("purchase_invoices") ?? []).filter((i) => i.supplier_id === id);
   const payments = (useCosts<{ supplier_id: string; amount: string }>("supplier_payments") ?? []).filter((p) => p.supplier_id === id);
   const returns = (useCosts<{ supplier_id: string; amount: string }>("purchase_return_costs") ?? []).filter((p) => p.supplier_id === id);
+  const credits = (useCosts<{ supplier_id: string; amount: string }>("supplier_return_credits") ?? []).filter((p) => p.supplier_id === id);
   const [edit, setEdit] = useState(false);
   if (s === undefined) return <Loading />;
   if (!s) return <Notice tone="critical" title="Supplier not found" />;
-  const owed = fromUnits(invoices.reduce((t, i) => t + toUnits(i.amount), 0n) - payments.reduce((t, p) => t + toUnits(p.amount), 0n) - returns.reduce((t, r) => t + toUnits(r.amount), 0n));
+  const owed = fromUnits(invoices.reduce((t, i) => t + toUnits(i.amount), 0n) - payments.reduce((t, p) => t + toUnits(p.amount), 0n) - returns.reduce((t, r) => t + toUnits(r.amount), 0n) - credits.reduce((t, r) => t + toUnits(r.amount), 0n));
   return (
     <div>
       <PageHeader title={s.name as string} subtitle={[s.contact_name, s.phone, s.email, s.gstin && `GSTIN ${s.gstin}`].filter(Boolean).join(" · ")}
         actions={<>{can("supplier.edit") && <Button onClick={() => setEdit(true)}><Pencil className="size-4" />Edit</Button>}
           {can("po.create") && <LinkButton href={`/purchases/edit?supplier=${id}`} variant="primary"><Plus className="size-4" />New order</LinkButton>}</>} />
       {can("cost.view") && invoices.length > 0 && <Card className="mb-3" title="Amount owed (from encrypted cost data)"><p className="num text-[22px] font-semibold">{formatINR(owed)}</p>
-        <p className="text-[13px] text-muted">Invoices minus payments and returns. Record invoices and payments under Money.</p></Card>}
+        <p className="text-[13px] text-muted">Invoices minus payments, returns and confirmed credits. Record invoices and payments under Money.</p></Card>}
       <Card title="Purchase orders" pad={false}>
         <Table head={["Order", "Date", "Status"]} empty={!pos.length && <Empty title="No orders yet" />}>
           {pos.map((p) => <tr key={p.id}><td><Link className="hover:underline" href={`/purchases/view?id=${p.id}`}>{p.po_no as string}</Link></td>

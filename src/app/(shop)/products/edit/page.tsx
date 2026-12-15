@@ -90,9 +90,7 @@ function Edit() {
         const s = settings.min_stock || settings.reorder_qty || settings.max_stock || settings.default_location_id ? {
           min_stock: parseQty(settings.min_stock || "0") ?? "0", reorder_qty: parseQty(settings.reorder_qty || "0") ?? "0",
           max_stock: settings.max_stock ? parseQty(settings.max_stock) : null, default_location_id: settings.default_location_id || null } : undefined;
-        const pc = productCreate(productId, fields, vs.map(toDraft), s);
-        if (s) pc.rows!.push({ entity: "shop_variant_settings", row: { id: uuidv7(), shop_id: device.shopId, variant_id: vs[0].id, ...s } });
-        await commit(pc);
+        await commit(productCreate(productId, fields, vs.map(toDraft), s, device.shopId));
       } else {
         const { payload, changed } = mergePayload(id, product as never, fields);
         if (changed) await commit({ type: "product.update", payload, summary: `Edit product ${f.name}`, rows: [{ entity: "products", row: { ...(product as unknown as Row), ...fields } }] });

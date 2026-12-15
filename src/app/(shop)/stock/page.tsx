@@ -1,7 +1,8 @@
 "use client";
+import { businessDate } from "@/lib/dates";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ClipboardCheck, PackageMinus, PackagePlus, SlidersHorizontal, AlertTriangle, History, Bookmark } from "lucide-react";
+import { ArrowLeftRight, ClipboardCheck, PackageMinus, PackagePlus, SlidersHorizontal, AlertTriangle, History, Bookmark, PackageX } from "lucide-react";
 import { useCan } from "@/components/app";
 import { ShelfChip } from "@/components/pickers";
 import { Badge, Card, Empty, Input, LinkButton, PageHeader, Select, Table, Tabs } from "@/components/ui";
@@ -44,6 +45,7 @@ export default function StockPage() {
             <LinkButton href="/stock/move?mode=transfer"><ArrowLeftRight className="size-4" />Move</LinkButton>
             <LinkButton href="/stock/move?mode=out"><PackageMinus className="size-4" />Stock out</LinkButton>
             <LinkButton href="/stock/move?mode=adjust"><SlidersHorizontal className="size-4" />Adjust</LinkButton>
+            <LinkButton href="/stock/write-off"><PackageX className="size-4" />Write off damaged / expired</LinkButton>
             <LinkButton href="/stock/count"><ClipboardCheck className="size-4" />Count</LinkButton>
           </>}
           {can("stock.reserve") && <LinkButton href="/stock/reservations"><Bookmark className="size-4" />Reservations</LinkButton>}
@@ -63,7 +65,7 @@ export default function StockPage() {
               .map((l) => <option key={l.id} value={l.id}>{locs.info.get(l.id)!.label} — {l.name}</option>)}
           </Select>
           <div className="flex-1" />
-          <button className="text-[13px] text-primary hover:underline" onClick={() => downloadText(`stock-${new Date().toISOString().slice(0, 10)}.csv`,
+          <button className="text-[13px] text-primary hover:underline" onClick={() => downloadText(`stock-${businessDate()}.csv`,
             toCsv(["Location", "Product", "SKU", "Condition", "Quantity", "Pending"], cellRows.map((r) => [locs.info.get(r.c.locationId)?.label ?? "",
               r.item!.label, r.item!.variant.sku, r.c.condition, r.c.shown, r.c.pending])), "text/csv")}>Export CSV</button>
         </div>

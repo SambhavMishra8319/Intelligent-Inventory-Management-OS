@@ -68,11 +68,11 @@ export async function addStaff(org: Org, role: string, label = role) {
 }
 
 export async function envelope(org: Org, type: string, payload: Record<string, unknown>,
-  opts: { actor?: string; device?: Device; approver?: string; dependsOn?: string[]; supersedes?: string; opId?: string } = {}) {
+  opts: { actor?: string; device?: Device; approver?: string; dependsOn?: string[]; supersedes?: string; opId?: string; occurredAt?: string } = {}) {
   const device = opts.device ?? org.device;
   return makeEnvelope({ type, payload, organizationId: org.orgId, shopId: org.shopId, deviceId: device.id,
     deviceSeq: ++device.seq, actorUserId: opts.actor ?? org.owner.id, approverUserId: opts.approver,
-    dependsOn: opts.dependsOn, supersedes: opts.supersedes, opId: opts.opId });
+    dependsOn: opts.dependsOn, supersedes: opts.supersedes, opId: opts.opId, occurredAt: opts.occurredAt });
 }
 
 export async function send(org: Org, env: OpEnvelope, opts: { client?: SupabaseClient; device?: Device } = {}) {

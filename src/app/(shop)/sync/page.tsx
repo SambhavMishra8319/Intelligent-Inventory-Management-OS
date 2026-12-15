@@ -167,7 +167,8 @@ function effectsFor(type: string, p: Record<string, unknown>): StockEffect[] | n
   const e = (loc: string, l: Record<string, string | null>, cond: string | null | undefined, d: string): StockEffect => ({ locationId: loc, variantId: l.variantId!, batchId: l.batchId ?? null, condition: cond ?? "sellable", delta: d });
   switch (type) {
     case "stock.in": return lines.map((l) => e(l.locationId!, l, l.condition, l.qty!));
-    case "stock.out": return lines.map((l) => e(l.locationId!, l, l.condition, neg(l.qty!)));
+    case "stock.out":
+    case "stock.write_off": return lines.map((l) => e(l.locationId!, l, l.condition, neg(l.qty!)));
     case "stock.transfer": return lines.flatMap((l) => [e(l.fromLocationId!, l, l.condition, neg(l.qty!)), e(l.toLocationId!, l, l.condition, l.qty!)]);
     case "stock.adjust": return lines.map((l) => e(l.locationId!, l, l.condition, l.delta!));
     case "stock.condition": return lines.flatMap((l) => [e(l.locationId!, l, l.fromCondition, neg(l.qty!)), e(l.toLocationId ?? l.locationId!, l, l.toCondition, l.qty!)]);

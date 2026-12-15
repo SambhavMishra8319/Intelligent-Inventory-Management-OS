@@ -10,9 +10,10 @@ import { useLocations, useReservations, useStock, type CatalogItem } from "@/mod
 import { batchCreate, stockAdjust, stockCondition, stockIn, stockOut, stockTransfer } from "@/modules/ops";
 import { cmp, formatQty, fromUnits, parseQty, toUnits } from "@/lib/money";
 import { SaveError } from "@/offline/commands";
+import { STOCK_CONDITIONS } from "@/lib/conditions";
 
 type Mode = "in" | "out" | "transfer" | "adjust" | "condition";
-const CONDITIONS = ["sellable", "damaged", "expired", "quarantine"];
+const CONDITIONS = STOCK_CONDITIONS;
 interface Line { key: string; item: CatalogItem; qty: string; batchId: string; newBatch?: { no: string; expiry: string }; fromCondition: string; toCondition: string; dir: "+" | "-" }
 
 export default function MovePage() { return <Suspense><Move /></Suspense>; }

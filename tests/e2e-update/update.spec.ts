@@ -4,10 +4,11 @@ import { admin } from "../db/helpers";
 import { createOwner, launch, newProfileDir, readDevice, setupThroughUi, unlock, waitForServiceWorker, waitSynced } from "../e2e/support";
 
 /** D15 last step: a new build is deployed while the device holds pending work; the update applies and the work syncs. */
-function start(): ChildProcess { return spawn("npm", ["run", "start"], { shell: true, stdio: "ignore" }); }
+const PORT = Number(process.env.E2E_PORT ?? 3000);
+function start(): ChildProcess { return spawn("npx", ["next", "start", "-p", String(PORT)], { shell: true, stdio: "ignore" }); }
 function stop(p: ChildProcess) { try { execSync(`taskkill /pid ${p.pid} /T /F`, { stdio: "ignore" }); } catch { /* already gone */ } }
 async function up() {
-  for (let i = 0; i < 120; i++) { try { if ((await fetch("http://localhost:3000/manifest.webmanifest")).ok) return; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(`http://localhost:${PORT}/manifest.webmanifest`)).ok) return; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
   throw new Error("server did not start");
 }
 

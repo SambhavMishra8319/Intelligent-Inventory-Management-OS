@@ -9,7 +9,7 @@ beforeAll(async () => {
 
 const TABLES = ["organizations", "shops", "memberships", "roles", "user_roles", "locations", "products", "product_variants",
   "inventory_balances", "inventory_transactions", "stock_documents", "sales", "customers", "suppliers", "audit_logs",
-  "sync_operations", "sync_conflicts", "variant_costs", "sale_item_costs", "devices"];
+  "sync_operations", "sync_conflicts", "variant_costs", "sale_item_costs", "devices", "stock_pool_costs", "supplier_return_credits"];
 
 describe("organization isolation (acceptance criterion 5)", () => {
   it("a user sees only their own organization's rows in every table", async () => {

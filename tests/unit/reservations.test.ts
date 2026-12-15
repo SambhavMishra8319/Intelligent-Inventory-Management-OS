@@ -81,12 +81,12 @@ describe("reservation commands", () => {
   });
 });
 
-describe("MIG-1: local database upgrade to schema version 2", () => {
+describe("MIG-1: local database upgrade from version 1 (to the current version, 3)", () => {
   it("keeps every pending operation, adds the reservation stores and re-pulls from the start", async () => {
     const name = "mig_" + uuidv7();
     // a version-1 database exactly as released
     const v1 = new Dexie(name);
-    const v1Stores = Object.fromEntries(Object.entries(ENTITY_STORES).filter(([k]) => !k.startsWith("stock_reservation")));
+    const v1Stores = Object.fromEntries(Object.entries(ENTITY_STORES).filter(([k]) => !k.startsWith("stock_reservation") && !k.startsWith("notification")));
     v1.version(1).stores({ ...v1Stores, outbox: "seq, &opId, status, type", effects: "++id, opId, key, variantId, locationId",
       cost_vault: "id, entity", vault_keys: "userId", local_users: "userId", sync_log: "++id, at", uploads: "id, status", meta: "key" });
     await v1.open();
@@ -100,7 +100,7 @@ describe("MIG-1: local database upgrade to schema version 2", () => {
 
     const db = new ShopDB(name);
     await db.open();
-    expect(db.verno).toBe(2);
+    expect(db.verno).toBe(3);
     expect(await db.outbox.count()).toBe(3);
     expect((await db.outbox.toArray()).map((o) => o.status)).toEqual(["pending", "pending", "failed"]);
     expect(await db.effects.count()).toBe(1);
@@ -115,11 +115,42 @@ describe("MIG-1: local database upgrade to schema version 2", () => {
     db.close();
   });
 
-  it("a fresh install starts at version 2 with no cursor", async () => {
+  it("a fresh install starts at version 3 with no cursor", async () => {
     const db = new ShopDB("fresh_" + uuidv7());
     await db.open();
-    expect(db.verno).toBe(2);
+    expect(db.verno).toBe(3);
     expect(await db.meta.get("cursor")).toBeUndefined();
+    db.close();
+  });
+
+  it("version 2 to 3 (notifications, D57): keeps every pending operation and the vault; both pulls start again", async () => {
+    const name = "mig3_" + uuidv7();
+    const v2 = new Dexie(name);
+    const at = (v: number) => Object.fromEntries(Object.entries(ENTITY_STORES).filter(([k]) =>
+      v >= 2 ? !k.startsWith("notification") : !k.startsWith("stock_reservation") && !k.startsWith("notification")));
+    const sys = { outbox: "seq, &opId, status, type", effects: "++id, opId, key, variantId, locationId", cost_vault: "id, entity",
+      vault_keys: "userId", local_users: "userId", sync_log: "++id, at", uploads: "id, status", meta: "key" };
+    v2.version(1).stores({ ...at(1), ...sys });
+    v2.version(2).stores(Object.fromEntries(Object.entries(ENTITY_STORES).filter(([k]) => k.startsWith("stock_reservation"))));
+    await v2.open();
+    await v2.table("outbox").bulkAdd([1, 2].map((seq) => ({ seq, opId: uuidv7(), type: "reservation.create", status: "pending",
+      envelope: { opId: "x", payload: { n: seq } }, dependsOn: [], actorUserId: "user", summary: "s", createdAt: "", attempts: 0, appVersion: "0.2.0" })));
+    await v2.table("stock_reservations").put({ id: "r1", variant_id: "v", location_id: "L", status: "active", customer_id: null, _op: "x" });
+    await v2.table("meta").bulkPut([{ key: "cursor", value: 900 }, { key: "costCursor", value: 77 }, { key: "deviceSeq", value: 2 }]);
+    await v2.table("cost_vault").put({ id: "variant_costs:c1", entity: "variant_costs", iv: "i", data: "d" });
+    v2.close();
+
+    const db = new ShopDB(name);
+    await db.open();
+    expect(db.verno).toBe(3);
+    expect((await db.outbox.toArray()).map((o) => o.status)).toEqual(["pending", "pending"]);
+    expect(await db.entity("stock_reservations").count()).toBe(1);
+    expect(await db.cost_vault.count()).toBe(1);
+    expect((await db.meta.get("cursor"))!.value).toBe(0);
+    expect((await db.meta.get("costCursor"))!.value).toBe(0);
+    expect((await db.meta.get("deviceSeq"))!.value).toBe(2);
+    expect(await db.entity("notifications").count()).toBe(0);           // new stores exist
+    await db.entity("notification_states").put({ id: "s", notification_id: "n", user_id: "u" });
     db.close();
   });
 });

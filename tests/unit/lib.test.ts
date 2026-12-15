@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { add, cmp, formatQty, fromUnits, parseMoney, parseQty, toUnits } from "@/lib/money";
+import { add, cmp, formatQty, fromUnits, parseMoney, parseQty, parseQtyOrZero, toUnits } from "@/lib/money";
 import { cartTotals, documentNumber, financialYear, lineAmounts } from "@/lib/tax";
 import { csvCell, parseCsv, toCsv } from "@/lib/csv";
 import { sha256HexSync } from "@/lib/sha256";
@@ -23,6 +23,13 @@ describe("money", () => {
     expect(parseQty("0")).toBeNull();
     expect(parseQty("-1")).toBeNull();
     expect(parseQty("1.2345")).toBeNull();
+    // stock settings and opening quantities (CSV import): zero means none and is valid; movements still need > 0
+    expect(parseQtyOrZero("0")).toBe("0.000");
+    expect(parseQtyOrZero("0.000")).toBe("0.000");
+    expect(parseQtyOrZero("12.5")).toBe("12.500");
+    expect(parseQtyOrZero("-1")).toBeNull();
+    expect(parseQtyOrZero("abc")).toBeNull();
+    expect(parseQtyOrZero("1.2345")).toBeNull();
     expect(parseMoney("10.5")).toBe("10.50");
     expect(parseMoney("10.555")).toBeNull();
     expect(parseMoney("0", false)).toBeNull();
@@ -72,5 +79,14 @@ describe("ids and hashing", () => {
   });
   it("canonical JSON is key-order independent", () => {
     expect(canonicalJson({ b: 1, a: [{ d: 1, c: 2 }] })).toBe(canonicalJson({ a: [{ c: 2, d: 1 }], b: 1 }));
+  });
+});
+
+describe("business date (D50)", () => {
+  it("is the date in India, not the UTC date, on both sides of midnight", async () => {
+    const { businessDate } = await import("@/lib/dates");
+    expect(businessDate(new Date("2026-11-24T18:29:59Z"))).toBe("2026-11-24");   // 23:59:59 in India
+    expect(businessDate(new Date("2026-11-24T18:30:00Z"))).toBe("2026-11-25");   // 00:00 in India, still the 24th in UTC
+    expect(businessDate(new Date("2026-11-25T18:29:59Z"))).toBe("2026-11-25");
   });
 });

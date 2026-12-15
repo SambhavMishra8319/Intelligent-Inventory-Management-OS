@@ -1,4 +1,5 @@
 "use client";
+import { businessDate } from "@/lib/dates";
 import { useMemo } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useApp } from "@/components/app";
@@ -7,7 +8,7 @@ import { useCatalog, useDiscrepancies, useLocations, useReservations } from "./d
 import { fromUnits, toUnits } from "@/lib/money";
 
 export function todayIST() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  return businessDate();
 }
 
 /**

@@ -48,6 +48,7 @@ export function friendlyError(e: unknown): string {
     user_not_found: "No account with that email. Create the user first.", cannot_remove_last_owner: "The last Owner cannot be removed.",
     only_owner_grants_owner: "Only an Owner can grant the Owner role.", device_not_active: "This device is not active.",
     reason_required: "Please give a reason.", "Failed to fetch": "No connection to the server.",
+    "signal timed out": "The server did not answer in time. Check the connection and try again.",
     use_own_mfa_settings: "Change your own two-factor sign-in under Settings → Two-factor sign-in.",
     only_owner_resets_owner: "Only an Owner can reset an Owner's two-factor sign-in.",
   };

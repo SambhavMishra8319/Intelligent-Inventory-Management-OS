@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Pencil, Wallet } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { PartyForm } from "@/components/party";
-import { Button, Card, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Select, Stat, Table, toast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Select, Stat, Table, toast, useSubmitOnce } from "@/components/ui";
 import { useCustomerDues, useRow, useRows } from "@/modules/data";
 import { customerPayment } from "@/modules/ops";
 import { formatINR, parseMoney, toUnits } from "@/lib/money";
@@ -22,6 +22,7 @@ function View() {
   const pays = (useRows("customer_payments") ?? []).filter((p) => p.customer_id === id).sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)));
   const [edit, setEdit] = useState(false);
   const [pay, setPay] = useState(false);
+  const saving = useSubmitOnce();
   const [amount, setAmount] = useState(""); const [method, setMethod] = useState("cash"); const [ref, setRef] = useState("");
   if (c === undefined) return <Loading />;
   if (!c) return <Notice tone="critical" title="Customer not found" />;
@@ -47,8 +48,9 @@ function View() {
       </div>
       {edit && <PartyForm kind="customer" current={c} open onClose={() => setEdit(false)} />}
       <Modal open={pay} onClose={() => setPay(false)} title="Receive payment" footer={<><Button onClick={() => setPay(false)}>Cancel</Button>
-        <Button variant="primary" disabled={!parseMoney(amount, false)} onClick={async () => {
-          await commit(customerPayment(id, parseMoney(amount, false)!, method, ref.trim())); toast.ok("Saved on this device."); setPay(false); setAmount(""); setRef(""); }}>Save</Button></>}>
+        <Button variant="primary" busy={saving.busy} disabled={!parseMoney(amount, false)} onClick={() => saving.run(async () => {
+          try { await commit(customerPayment(id, parseMoney(amount, false)!, method, ref.trim())); toast.ok("Saved on this device."); setPay(false); setAmount(""); setRef(""); }
+          catch (e) { toast.error(String((e as Error).message ?? e)); } })}>Save</Button></>}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Amount (₹)">{(i) => <Input id={i} value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} autoFocus />}</Field>
           <Field label="Method">{(i) => <Select id={i} value={method} onChange={(e) => setMethod(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank">Bank transfer</option></Select>}</Field>

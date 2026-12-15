@@ -4,7 +4,7 @@ import { useApp } from "@/components/app";
 import { Badge, Card, Empty, PageHeader, Table } from "@/components/ui";
 import { useProfiles } from "@/modules/data";
 
-const LABEL: Record<string, string> = { stock_in: "Stock in", opening: "Opening stock", stock_out: "Stock out", transfer: "Move", adjustment: "Adjustment",
+const LABEL: Record<string, string> = { stock_in: "Stock in", opening: "Opening stock", stock_out: "Stock out", write_off: "Write-off", transfer: "Move", adjustment: "Adjustment",
   condition: "Condition change", count: "Count", receipt: "Goods receipt", purchase_return: "Return to supplier", sale: "Sale", sale_return: "Customer return",
   discrepancy: "Discrepancy resolution" };
 
@@ -28,7 +28,7 @@ export default function HistoryPage() {
           {docs?.synced.map((d) => (
             <tr key={d.id}>
               <td>{new Date(d.occurred_at as string).toLocaleString("en-IN")}</td>
-              <td>{LABEL[d.type as string] ?? (d.type as string)}</td>
+              <td>{LABEL[d.type as string] ?? (d.type as string)}{d.reason_code ? ` (${d.reason_code as string})` : ""}</td>
               <td>{(d.reference as string) ?? ""}</td>
               <td className="text-muted">{(d.reason as string) ?? ""}</td>
               <td>{people.get(d.created_by as string) ?? ""}</td>

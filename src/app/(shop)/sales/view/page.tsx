@@ -6,8 +6,9 @@ import { Printer, Undo2 } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { LocationSelect } from "@/components/pickers";
 import { ApproverPrompt } from "@/components/approve";
-import { Badge, Button, Card, Field, Input, Loading, Modal, Notice, PageHeader, Select, Table, toast } from "@/components/ui";
-import { useRow, useRows } from "@/modules/data";
+import { Receipt, printReceipt } from "@/components/receipt";
+import { Badge, Button, Card, Field, Input, Loading, Modal, Notice, PageHeader, Select, Table, toast, useSubmitOnce } from "@/components/ui";
+import { useRow, useRows, useShopInfo } from "@/modules/data";
 import { saleReturn } from "@/modules/ops";
 import { cmp, formatINR, formatQty, fromUnits, parseQty, toUnits } from "@/lib/money";
 import type { Row } from "@/offline/db";
@@ -29,13 +30,14 @@ function View() {
   const returns = (useRows("sales_returns") ?? []).filter((r) => r.sale_id === id);
   const customer = useRow("customers", sale?.customer_id as string);
   const [ret, setRet] = useState(false);
+  const info = useShopInfo();
   if (sale === undefined) return <Loading />;
   if (!sale) return <Notice tone="critical" title="Sale not found" />;
   const issues = (Array.isArray(sale.issues) ? sale.issues : []) as { code: string }[];
   return (
     <div>
       <PageHeader title={`Bill ${sale.document_no}`} subtitle={`${new Date(sale.occurred_at as string).toLocaleString("en-IN")}${customer ? ` · ${customer.name}` : ""}`}
-        actions={<><Button onClick={() => window.print()}><Printer className="size-4" />Print</Button>
+        actions={<><Button onClick={printReceipt}><Printer className="size-4" />Print receipt</Button>
           {can("sale.create") && items.some((i) => cmp(String(i.qty_returned ?? 0), String(i.qty)) < 0) && <Button onClick={() => setRet(true)}><Undo2 className="size-4" />Return items</Button>}</>} />
       {issues.length > 0 && <div className="mb-3"><Notice tone="low" title="Recorded with issues for review">
         <ul className="list-disc pl-4">{issues.map((x, i) => <li key={i}>{ISSUE[x.code] ?? x.code}</li>)}</ul>
@@ -52,6 +54,14 @@ function View() {
           <span className="font-semibold">Total {formatINR(sale.grand_total as string)}</span>
         </div>
       </Card>
+      <Card className="mt-3 print:hidden" title="Receipt"><Receipt d={{ shopName: (info?.shop?.name as string) ?? "", documentNo: String(sale.document_no),
+        at: String(sale.occurred_at), customer: (customer?.name as string) ?? null, reprint: true,
+        lines: items.map((i) => ({ name: String(i.name), qty: String(i.qty), unitPrice: String(i.unit_price), discount: String(i.discount ?? "0"),
+          taxRate: String(i.tax_rate ?? "0"), tax: String(i.tax_amount ?? "0"), total: String(i.line_total) })),
+        discountTotal: fromUnits(items.reduce((t, i) => t + toUnits(String(i.discount ?? "0")), 0n)),
+        taxTotal: fromUnits(items.reduce((t, i) => t + toUnits(String(i.tax_amount ?? "0")), 0n)), total: String(sale.grand_total),
+        payments: pays.filter((p) => p.kind !== "refund").map((p) => ({ method: String(p.method), amount: String(p.amount) })),
+        refunds: returns.map((r) => ({ documentNo: String(r.document_no), amount: String(r.refund_total) })) }} /></Card>
       {returns.length > 0 && <Card className="mt-3" title="Returns"><ul>{returns.map((r) => <li key={r.id}>{r.document_no as string} · {formatINR(r.refund_total as string)} · {r.reason as string}</li>)}</ul></Card>}
       {ret && <ReturnDialog sale={sale} items={items} onClose={() => setRet(false)} />}
     </div>
@@ -67,20 +77,23 @@ function ReturnDialog({ sale, items, onClose }: { sale: Row; items: Row[]; onClo
   const [reason, setReason] = useState("");
   const [method, setMethod] = useState("cash");
   const [ask, setAsk] = useState(false);
+  const saving = useSubmitOnce();
   const lines = items.map((i) => ({ item: i, left: fromUnits(toUnits(String(i.qty)) - toUnits(String(i.qty_returned ?? 0)), 3), q: parseQty(qty[i.id] ?? "") }))
     .filter((l) => l.q && toUnits(l.q) > 0n);
   const err = !lines.length ? "Enter quantities to return." : lines.some((l) => cmp(l.q!, l.left) > 0) ? "More than was sold." : !reason.trim() ? "Give a reason." :
     lines.some((l) => (restock[l.item.id] ?? "sellable") !== "none") && !loc ? "Choose where returned goods go." : method === "credit" && !sale.customer_id ? "Credit refund needs a customer." : null;
-  const save = async (approver: string | null) => {
+  const save = (approver: string | null) => saving.run(async () => {
     const r = saleReturn({ seriesCode: device.seriesCode, sale, reason: reason.trim(), refundMethod: method, approver,
       lines: lines.map((l) => ({ item: l.item, qty: l.q!, restock: restock[l.item.id] ?? "sellable", locationId: (restock[l.item.id] ?? "sellable") === "none" ? null : loc })) });
-    await commit(r.input);
-    toast.ok(`Return saved. Refund ${formatINR(r.refundTotal)}.`);
-    onClose();
-  };
+    try {
+      await commit(r.input);
+      toast.ok(`Return saved. Refund ${formatINR(r.refundTotal)}.`);
+      onClose();
+    } catch (e) { toast.error(String((e as Error).message ?? e)); }
+  });
   return (
     <Modal open onClose={onClose} wide title={`Return on ${sale.document_no}`} footer={<><Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={!!err} onClick={() => (can("sale.return") ? save(null) : setAsk(true))}>Save return</Button></>}>
+      <Button variant="primary" busy={saving.busy} disabled={!!err} onClick={() => (can("sale.return") ? void save(null) : setAsk(true))}>Save return</Button></>}>
       <Table head={["Item", "Can return", "Return qty", "Goes back as"]}>
         {items.map((i) => { const left = fromUnits(toUnits(String(i.qty)) - toUnits(String(i.qty_returned ?? 0)), 3); return (
           <tr key={i.id}><td>{i.name as string}</td><td className="num">{formatQty(left)}</td>
@@ -93,6 +106,7 @@ function ReturnDialog({ sale, items, onClose }: { sale: Row; items: Row[]; onClo
         <Field label="Refund by">{(i) => <Select id={i} value={method} onChange={(e) => setMethod(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="credit">Reduce customer due</option></Select>}</Field>
         <Field label="Reason">{(i) => <Input id={i} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
       </div>
+      {Object.values(restock).includes("damaged") && <p className="mt-2 text-[13px] text-muted">Damaged items go to damaged stock at zero value; their cost stays a loss in profit. The refund is not affected.</p>}
       {err && lines.length > 0 && <p className="mt-2 text-[13px] text-critical">{err}</p>}
       <ApproverPrompt open={ask} onClose={() => setAsk(false)} perm="sale.return" reason="Returns need a manager." onApproved={(u) => { setAsk(false); void save(u); }} />
     </Modal>

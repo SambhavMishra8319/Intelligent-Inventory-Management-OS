@@ -96,31 +96,35 @@ export function ProductPicker({ onPick, autoFocus, placeholder = "Scan barcode o
 
 /** Camera scanning with ZXing (needs HTTPS or localhost). Loaded only when opened. */
 export function CameraScanner({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (code: string) => void }) {
-  const video = useRef<HTMLVideoElement>(null);
+  // the dialog mounts its content after it opens: start only once the <video> element exists (a ref read in the effect
+  // was still null, so ZXing decoded from a detached element and the preview stayed black)
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const onCodeRef = useRef(onCode);
   useEffect(() => { onCodeRef.current = onCode; }, [onCode]);
+  useEffect(() => { if (!open) setErr(null); }, [open]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !video) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
     (async () => {
       try {
         const { BrowserMultiFormatReader } = await import("@zxing/browser");
         const reader = new BrowserMultiFormatReader();
-        const controls = await reader.decodeFromVideoDevice(undefined, video.current!, (res) => {
-          if (res && !cancelled) { cancelled = true; controls.stop(); onCodeRef.current(res.getText()); }
+        const box: { controls?: { stop: () => void } } = {};
+        box.controls = await reader.decodeFromVideoDevice(undefined, video, (res) => {
+          if (res && !cancelled) { cancelled = true; box.controls?.stop(); onCodeRef.current(res.getText()); }
         });
-        stop = () => controls.stop();
+        if (cancelled) box.controls.stop(); else stop = () => box.controls?.stop();
       } catch (e) {
         setErr((e as Error).name === "NotAllowedError" ? "Camera permission was refused." : "No camera available. Use a USB scanner or type the code.");
       }
     })();
     return () => { cancelled = true; stop?.(); };
-  }, [open]);
+  }, [open, video]);
   return (
     <Modal open={open} onClose={onClose} title="Scan with camera">
-      {err ? <p className="text-critical">{err}</p> : <video ref={video} className="aspect-video w-full rounded bg-black" muted playsInline />}
+      {err ? <p className="text-critical">{err}</p> : <video ref={setVideo} data-testid="camera-preview" className="aspect-video w-full rounded bg-black" muted playsInline />}
       <p className="mt-2 text-[13px] text-muted">Point the camera at a barcode or a location QR label.</p>
       <div className="mt-3 flex justify-end"><Button onClick={onClose}><X className="size-4" />Close</Button></div>
     </Modal>

@@ -5,6 +5,7 @@ import { ScanLine } from "lucide-react";
 import { CameraScanner } from "@/components/pickers";
 import { Button, Card, Input, Notice, PageHeader } from "@/components/ui";
 import { useCatalog, useLocations } from "@/modules/data";
+import { resolveScan } from "@/modules/scan";
 
 /** Resolves a scanned code from local data: a location QR label (URL with ?l=<id>) or a product barcode/SKU. Works offline. */
 export default function ScanPage() { return <Suspense><Scan /></Suspense>; }
@@ -18,18 +19,11 @@ function Scan() {
   const [code, setCode] = useState("");
   const [miss, setMiss] = useState<string | null>(null);
   function resolve(raw: string) {
-    const text = raw.trim();
-    let locId: string | null = null;
-    try { const u = new URL(text); locId = u.searchParams.get("l"); } catch { /* not a URL */ }
-    if (locId) {
-      if (locs.byId.has(locId)) return router.push(`/locations/view?id=${locId}`);
-      return setMiss("This location label is not known on this device (another shop, or not synced yet).");
-    }
-    const it = cat.exactCode(text);
-    if (it) return router.push(`/products/view?id=${it.product.id}`);
-    const byCode = locs.list.find((l) => locs.info.get(l.id)?.codes.join("/").toLowerCase() === text.toLowerCase().replace(/[ ·]+/g, "/"));
-    if (byCode) return router.push(`/locations/view?id=${byCode.id}`);
-    setMiss(`Nothing found for “${text}”.`);
+    const r = resolveScan(raw, { locationIds: locs.byId, locationCodes: [...locs.info].map(([id, i]) => [id, i.codes] as [string, string[]]), exactCode: cat.exactCode });
+    if (r.kind === "location") return router.push(`/locations/view?id=${r.id}`);
+    if (r.kind === "product") return router.push(`/products/view?id=${r.productId}`);
+    if (r.kind === "unknown_location") return setMiss("This location label is not known on this device (another shop, or not synced yet).");
+    setMiss(`Nothing found for “${r.text}”.`);
   }
   const l = sp.get("l");
   useEffect(() => { if (l && !locs.loading) resolve(`https://x/?l=${l}`); }, [l, locs.loading]); // eslint-disable-line react-hooks/exhaustive-deps

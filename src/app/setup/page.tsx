@@ -5,12 +5,20 @@ import { CheckCircle2, Store } from "lucide-react";
 import { Button, Card, Field, Input, Notice, Select, Toaster } from "@/components/ui";
 import { useApp, requestPersistence } from "@/components/app";
 import { friendlyError, signInOnline, memoryClient, deviceClient, type UserSession } from "@/lib/supabase/browser";
-import { registryDb, shopDb } from "@/offline/db";
+import { registryDb, shopDb, type DeviceRecord } from "@/offline/db";
 import { setPin, validPin } from "@/offline/pin";
 import { mfaState, needsStepUp } from "@/lib/supabase/mfa";
 import { MfaChallenge } from "@/components/mfa";
+import { withTimeout } from "@/lib/timeout";
 
 type Step = "signin" | "mfa" | "org" | "device" | "pin" | "done";
+
+// The register route allows 15 s per call to the backend (up to four calls), so the browser waits a little longer than that.
+const REGISTER_MS = 75_000;
+const NETWORK_MS = 30_000;
+const LOCAL_MS = 15_000;
+const NO_ANSWER = "The server did not answer in time. Check the connection and press the button again.";
+const STORAGE_STUCK = "This browser's storage did not respond. Close other tabs of this app, then press the button again.";
 
 /** Online setup: sign in, create or choose the organization and shop, register this device, set a PIN. */
 export default function SetupPage() {
@@ -21,6 +29,7 @@ export default function SetupPage() {
   const [shops, setShops] = useState<{ id: string; name: string; organization_id: string }[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [registered, setRegistered] = useState<DeviceRecord | null>(null);
   const [online, setOnline] = useState(true);
   useEffect(() => { setOnline(navigator.onLine); }, []);
 
@@ -74,16 +83,24 @@ export default function SetupPage() {
       {step === "device" && s && <DeviceForm shops={shops} busy={busy} onSubmit={async (shopId, name) => {
         setBusy(true); setErr(null);
         try {
-          const token = (await s.client.auth.getSession()).data.session?.access_token;
-          const res = await fetch("/api/devices/register", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-            body: JSON.stringify({ shopId, name }) });
-          const j = await res.json();
-          if (!res.ok) throw new Error(j.error ?? "Registration failed");
-          const { error } = await deviceClient().auth.signInWithPassword({ email: j.email, password: j.secret });
+          // Every wait has a deadline, so the button never stays busy for ever (D41).
+          let rec = registered;
+          if (!rec) {
+            const token = (await withTimeout(s.client.auth.getSession(), NETWORK_MS, NO_ANSWER)).data.session?.access_token;
+            const res = await fetch("/api/devices/register", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+              body: JSON.stringify({ shopId, name }), signal: AbortSignal.timeout(REGISTER_MS) });
+            const j = (await res.json().catch(() => ({}))) as Record<string, string>;
+            if (!res.ok) throw new Error(j.error ?? `Registration failed (HTTP ${res.status})`);
+            rec = { key: "device", deviceId: j.deviceId, secret: j.secret, email: j.email, seriesCode: j.seriesCode,
+              organizationId: j.organizationId, shopId: j.shopId, registeredAt: new Date().toISOString() };
+            // Kept on this device first: if the sign-in below fails, "Register" again reconnects this same device
+            // instead of registering a second one.
+            await withTimeout(registryDb().registry.put(rec), LOCAL_MS, STORAGE_STUCK);
+            setRegistered(rec);
+          }
+          const { error } = await withTimeout(deviceClient().auth.signInWithPassword({ email: rec.email, password: rec.secret }), NETWORK_MS, NO_ANSWER);
           if (error) throw error;
-          await registryDb().registry.put({ key: "device", deviceId: j.deviceId, secret: j.secret, email: j.email, seriesCode: j.seriesCode,
-            organizationId: j.organizationId, shopId: j.shopId, registeredAt: new Date().toISOString() });
-          await requestPersistence(shopDb(j.organizationId));
+          await withTimeout(requestPersistence(shopDb(rec.organizationId)), LOCAL_MS, STORAGE_STUCK);
           setStep("pin");
         } catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
       }} />}

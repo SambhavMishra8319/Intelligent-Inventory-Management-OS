@@ -44,7 +44,35 @@ function Devices({ s }: { s: UserSession }) {
       </Card>
       <p className="mt-2 text-[13px] text-muted">Only the primary device of a shop changes stock. Work from other devices that affects stock is held for review.</p>
       {revoke && <RevokeDialog s={s} d={revoke} onClose={() => setRevoke(null)} onDone={load} />}
+      <AppErrors s={s} names={new Map(devs.map((d) => [d.id, d.name]))} />
     </>
+  );
+}
+
+interface AppError { id: string; device_id: string; kind: string; message: string; stack: string | null; path: string | null; build: string | null;
+  first_at: string; last_at: string; count: number }
+
+/** D61: browser errors the shop's devices sent with their sync, last 7 days. */
+function AppErrors({ s, names }: { s: UserSession; names: Map<string, string> }) {
+  const { device } = useShop();
+  const [rows, setRows] = useState<AppError[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    void s.client.from("client_errors").select("id,device_id,kind,message,stack,path,build,first_at,last_at,count")
+      .eq("shop_id", device.shopId).gte("last_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("last_at", { ascending: false }).limit(100)
+      .then(({ data, error }) => { if (error) toast.error(friendlyError(error)); else setRows(data as AppError[]); });
+  }, [s, device.shopId]);
+  return (
+    <Card className="mt-4" pad={false} title="App errors (last 7 days)">
+      <p className="px-3 pt-2 text-[12px] text-muted">Errors the app met on this shop&apos;s devices, sent with their sync. Repeats of the same error on one day are counted, not listed again.</p>
+      {!rows ? <Loading /> : <Table head={["Last seen", "Device", "Error", "Screen", "Times"]} empty={!rows.length && <p className="p-3 text-muted" data-testid="no-app-errors">No errors reported.</p>}>
+        {rows.map((r) => <tr key={r.id} data-testid="app-error">
+          <td>{relTime(r.last_at)}</td><td>{names.get(r.device_id) ?? "—"}</td>
+          <td><button className="text-left hover:underline" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.message}</button>
+            {open === r.id && r.stack && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-[11px] text-muted">{r.stack}</pre>}</td>
+          <td>{r.path}</td><td className="num">{r.count}</td></tr>)}
+      </Table>}
+    </Card>
   );
 }
 

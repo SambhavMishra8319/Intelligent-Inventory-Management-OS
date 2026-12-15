@@ -6,7 +6,7 @@ import { Badge, Button, Card, Notice, PageHeader, Table, toast } from "@/compone
 import { useCatalog, useLocations, useRows } from "@/modules/data";
 import { productCreate, stockIn, upsertEntity } from "@/modules/ops";
 import { downloadText, parseCsv, toCsv } from "@/lib/csv";
-import { parseMoney, parseQty, toUnits } from "@/lib/money";
+import { parseMoney, parseQtyOrZero, toUnits } from "@/lib/money";
 import { shortCode, uuidv7 } from "@/lib/ids";
 
 const COLUMNS = ["name", "sku", "barcode", "price", "mrp", "category", "brand", "unit", "hsn", "min_stock", "reorder_qty", "opening_qty", "location"];
@@ -15,7 +15,7 @@ interface Parsed { line: number; data: Record<string, string>; errors: string[] 
 /** CSV import: every row is validated first; nothing is saved until the preview is accepted. Formula-looking cells are safe (CSV-1). */
 export default function ImportPage() {
   const can = useCan();
-  const { actor, commit } = useShop();
+  const { actor, commit, device } = useShop();
   const cat = useCatalog();
   const locs = useLocations();
   const categories = useRows("categories"), brands = useRows("brands"), units = useRows("units");
@@ -46,8 +46,8 @@ export default function ImportPage() {
         seenCode.add(b.toLowerCase());
       }
       for (const k of ["price", "mrp"]) if (d[k] && parseMoney(d[k]) === null) e.push(`${k} is not a number`);
-      for (const k of ["min_stock", "reorder_qty", "opening_qty"]) if (d[k] && parseQty(d[k]) === null) e.push(`${k} is not a number`);
-      if (d.opening_qty && toUnits(parseQty(d.opening_qty) ?? "0") > 0n && !locByLabel.get((d.location ?? "").toLowerCase())) e.push("opening stock needs a known location path (e.g. GF/A/A1)");
+      for (const k of ["min_stock", "reorder_qty", "opening_qty"]) if (d[k] && parseQtyOrZero(d[k]) === null) e.push(`${k} is not a number`);   // 0 = none
+      if (d.opening_qty && toUnits(parseQtyOrZero(d.opening_qty) ?? "0") > 0n && !locByLabel.get((d.location ?? "").toLowerCase())) e.push("opening stock needs a known location path (e.g. GF/A/A1)");
       if (d.unit && !(units ?? []).some((u) => String(u.name).toLowerCase() === d.unit.toLowerCase())) e.push(`unit ${d.unit} unknown`);
       out.push({ line: n + 2, data: d, errors: e });
     });
@@ -78,11 +78,11 @@ export default function ImportPage() {
         const pid = uuidv7(), vid = uuidv7();
         const fields = { name: d.name, category_id: await ensure(catIds, "categories", d.category), brand_id: await ensure(brandIds, "brands", d.brand),
           unit_id: d.unit ? unitIds.get(d.unit.toLowerCase()) ?? null : null, hsn_code: d.hsn || null, tax_category_id: null, description: null, track_batch: false, track_expiry: false };
-        const settings = d.min_stock || d.reorder_qty ? { min_stock: parseQty(d.min_stock || "0")!, reorder_qty: parseQty(d.reorder_qty || "0")! } : undefined;
+        const settings = d.min_stock || d.reorder_qty ? { min_stock: parseQtyOrZero(d.min_stock || "0")!, reorder_qty: parseQtyOrZero(d.reorder_qty || "0")! } : undefined;
         await commit(productCreate(pid, fields, [{ id: vid, is_default: true, name: null, sku: d.sku || `P-${shortCode(6)}`,
           selling_price: can("catalogue.prices") ? parseMoney(d.price || "0")! : "0.00", mrp: can("catalogue.prices") && d.mrp ? parseMoney(d.mrp) : null,
-          price_includes_tax: true, attributes: {}, barcodes: (d.barcode ?? "").split(/[\s;|]+/).filter(Boolean) }], settings));
-        if (d.opening_qty && toUnits(parseQty(d.opening_qty)!) > 0n) opening.push({ variantId: vid, locationId: locByLabel.get(d.location.toLowerCase())!, qty: parseQty(d.opening_qty)! });
+          price_includes_tax: true, attributes: {}, barcodes: (d.barcode ?? "").split(/[\s;|]+/).filter(Boolean) }], settings, device?.shopId));
+        if (d.opening_qty && toUnits(parseQtyOrZero(d.opening_qty)!) > 0n) opening.push({ variantId: vid, locationId: locByLabel.get(d.location.toLowerCase())!, qty: parseQtyOrZero(d.opening_qty)! });
         setProgress(++done);
       }
       if (opening.length && can("stock.move")) await commit(stockIn(actor!.userId, opening, "CSV import", "Opening stock", "opening"));
