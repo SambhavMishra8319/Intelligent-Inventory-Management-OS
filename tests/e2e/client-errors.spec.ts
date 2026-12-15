@@ -17,6 +17,11 @@ test("app errors: recorded offline, sent with the sync, shown to the Owner", asy
 
   await ctx.setOffline(true);
   await page.goto("/stock?probe=secret-ish");
+  // the errors must belong to the signed-in person: wait until the page has loaded and the app knows who is working
+  // (on a slow machine an error thrown earlier is rightly recorded without a user; CI run 49467689878)
+  await expect(page.getByRole("heading", { name: "Stock", exact: true })).toBeVisible();
+  await expect(page.getByText("Owner Test", { exact: true }).first()).toBeVisible();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // effects after that render have run
   await page.evaluate(() => { for (let i = 0; i < 3; i++) setTimeout(() => { throw new Error("E2E probe failure"); }, 0); });
   await page.evaluate(() => { void Promise.reject(new Error("E2E probe rejection")); });
   await expect.poll(async () => (await admin().from("client_errors").select("id").eq("device_id", dev.deviceId)).data!.length).toBe(0);

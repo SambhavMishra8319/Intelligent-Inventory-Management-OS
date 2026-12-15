@@ -98,13 +98,13 @@ function Expenses() {
         <Button variant="primary" busy={saving.busy} disabled={!!err} onClick={() => saving.run(async () => {
           try {
             await commit(expenseCreate({ ...f, amount: parseMoney(f.amount, false)!, payee: f.payee.trim(), note: f.note.trim() }, device.shopId));
-            toast.ok("Saved on this device."); setAdd(false); setF({ ...f, amount: "", payee: "", note: "" });
+            toast.ok("Saved on this device."); setAdd(false); setF((cur) => ({ ...cur, amount: "", payee: "", note: "" }));
           } catch (e) { toast.error(String((e as Error).message ?? e)); } })}>Save</Button></>}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Category">{(i) => <Select id={i} value={f.categoryId} onChange={(e) => setF({ ...f, categoryId: e.target.value })}><option value="">Choose</option>
             {(cats ?? []).filter((c) => !c.archived_at).map((c) => <option key={c.id} value={c.id}>{c.name as string}</option>)}</Select>}</Field>
           {can("finance.view") && <Field label="New category">{(i) => <div className="flex gap-1"><Input id={i} value={newCat} onChange={(e) => setNewCat(e.target.value)} />
-            <Button disabled={!newCat.trim()} onClick={async () => { const id = uuidv7(); await commit(upsertEntity("expense_category.upsert", "expense_categories", null, id, { name: newCat.trim() }, `Add category ${newCat}`)!); setF({ ...f, categoryId: id }); setNewCat(""); }}>Add</Button></div>}</Field>}
+            <Button disabled={!newCat.trim()} onClick={async () => { const id = uuidv7(); await commit(upsertEntity("expense_category.upsert", "expense_categories", null, id, { name: newCat.trim() }, `Add category ${newCat}`)!); setF((cur) => ({ ...cur, categoryId: id })); setNewCat(""); }}>Add</Button></div>}</Field>}
           <Field label="Amount (₹)">{(i) => <Input id={i} value={f.amount} inputMode="decimal" onChange={(e) => setF({ ...f, amount: e.target.value })} />}</Field>
           <Field label="Paid via">{(i) => <Select id={i} value={f.paidVia} onChange={(e) => setF({ ...f, paidVia: e.target.value })}>{METHODS.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
           <Field label="Date">{(i) => <Input id={i} type="date" value={f.expenseDate} onChange={(e) => setF({ ...f, expenseDate: e.target.value })} />}</Field>

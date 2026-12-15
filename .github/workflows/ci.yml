@@ -98,9 +98,22 @@ jobs:
         run: npx playwright test --forbid-only --reporter=list,github
       - name: App-update test (rebuilds and restarts the app itself)
         run: npx playwright test -c playwright.update.config.ts --forbid-only --reporter=list,github
+      - name: Page at each failed test (annotations)
+        if: failure()
+        run: |
+          # Playwright writes the page's accessibility snapshot (visible text, toasts, dialogs) next to each failure.
+          # No files (or no test-results folder) prints nothing. Text is escaped as GitHub's workflow commands require.
+          shopt -s globstar nullglob
+          files=(test-results/**/error-context.md)
+          echo "${#files[@]} failure snapshot(s) found"
+          for f in "${files[@]:0:10}"; do
+            name=$(basename "$(dirname "$f")" | cut -c1-80 | sed -e 's/%/%25/g' -e 's/:/%3A/g' -e 's/,/%2C/g')
+            body=$(head -c 6000 "$f" | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN{ORS="%0A"}{print}')
+            echo "::error title=Page at failure: ${name}::${body}"
+          done
       - name: Upload traces and screenshots of failed tests
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-results
           path: test-results/

@@ -136,10 +136,10 @@ function Edit() {
             <Field label="Name" className="sm:col-span-2">{(i) => <Input id={i} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus />}</Field>
             <Field label="Category">{(i) => <div className="flex gap-1"><Select id={i} value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">—</option>{opt(categories as never)}</Select></div>}</Field>
             <Field label="New category">{(i) => <div className="flex gap-1"><Input id={i} value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="Name" />
-              <Button disabled={!newCat.trim()} onClick={async () => { const c = await quickAdd("categories", newCat); setF({ ...f, category_id: c }); setNewCat(""); }}>Add</Button></div>}</Field>
+              <Button disabled={!newCat.trim()} onClick={async () => { const c = await quickAdd("categories", newCat); setF((cur) => ({ ...cur, category_id: c })); setNewCat(""); }}>Add</Button></div>}</Field>
             <Field label="Brand">{(i) => <Select id={i} value={f.brand_id} onChange={(e) => setF({ ...f, brand_id: e.target.value })}><option value="">—</option>{opt(brands as never)}</Select>}</Field>
             <Field label="New brand">{(i) => <div className="flex gap-1"><Input id={i} value={newBrand} onChange={(e) => setNewBrand(e.target.value)} placeholder="Name" />
-              <Button disabled={!newBrand.trim()} onClick={async () => { const c = await quickAdd("brands", newBrand); setF({ ...f, brand_id: c }); setNewBrand(""); }}>Add</Button></div>}</Field>
+              <Button disabled={!newBrand.trim()} onClick={async () => { const c = await quickAdd("brands", newBrand); setF((cur) => ({ ...cur, brand_id: c })); setNewBrand(""); }}>Add</Button></div>}</Field>
             <Field label="Unit">{(i) => <Select id={i} value={f.unit_id} onChange={(e) => setF({ ...f, unit_id: e.target.value })}><option value="">—</option>{opt(units as never)}</Select>}</Field>
             <Field label="Tax category">{(i) => <Select id={i} value={f.tax_category_id} onChange={(e) => setF({ ...f, tax_category_id: e.target.value })}><option value="">—</option>{opt(taxes as never)}</Select>}</Field>
             <Field label="HSN code (optional)">{(i) => <Input id={i} value={f.hsn_code} onChange={(e) => setF({ ...f, hsn_code: e.target.value })} />}</Field>
