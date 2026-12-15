@@ -1,0 +1,108 @@
+# Continuous integration. Runs only on GitHub's runners against a throwaway Supabase stack that
+# `supabase start` builds from supabase/migrations on the runner itself. It never connects to the
+# development, staging or production project, needs no repository secrets, and deploys nothing.
+name: CI
+
+on:
+  push:
+    branches: [main, implementation]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  # Services the app and tests do not use; the database, auth, REST, storage, gateway and mail stay on.
+  SUPABASE_EXCLUDE: studio,postgres-meta,vector,logflare,imgproxy,edge-runtime,realtime
+
+jobs:
+  checks:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Versions
+        run: node --version && npm --version
+      - name: Install (lockfile enforced)
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+
+  database:
+    name: Database tests (clean database from migrations)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install (lockfile enforced)
+        run: npm ci
+      - name: Start throwaway Supabase (applies every migration to an empty database)
+        run: npx supabase start -x "$SUPABASE_EXCLUDE"
+      - name: Check every migration was applied
+        run: bash .github/scripts/check-migrations.sh
+      - name: Pass the local stack's URL and keys to later steps (masked)
+        run: node .github/scripts/supabase-env.mjs
+      - name: Database tests
+        run: npm run test:db
+      - name: Database log on failure
+        if: failure()
+        run: docker logs --tail 200 "$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)" || true
+
+  browser:
+    name: Production build and browser tests
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      E2E_PORT: "3000"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install (lockfile enforced)
+        run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Start throwaway Supabase (applies every migration to an empty database)
+        run: npx supabase start -x "$SUPABASE_EXCLUDE"
+      - name: Check every migration was applied
+        run: bash .github/scripts/check-migrations.sh
+      - name: Pass the local stack's URL and keys to later steps (masked)
+        run: node .github/scripts/supabase-env.mjs
+      - name: Production build
+        run: npm run build
+      - name: Browser tests
+        run: npx playwright test --forbid-only --reporter=list,github
+      - name: App-update test (rebuilds and restarts the app itself)
+        run: npx playwright test -c playwright.update.config.ts --forbid-only --reporter=list,github
+      - name: Upload traces and screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

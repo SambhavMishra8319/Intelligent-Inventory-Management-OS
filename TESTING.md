@@ -119,6 +119,17 @@ Not automated: disk-quota error in a real browser (unit test covers the failed-s
 ## Clean-build verification (D55)
 Every migration is applied to an empty database in a separate, disposable Supabase project, never by resetting the development database. Procedure in DEV_SETUP.md section 5. Checks: all migrations apply without error; `pg_dump --schema-only` of `public` and `app` matches the development database; `pg_policies` and function grants match; the whole database suite runs against it (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` set in the environment override `.env.local`).
 
+## Continuous integration (GitHub Actions, T1)
+Workflow `.github/workflows/ci.yml`, Node 24, on pushes to `main` and `implementation`, on pull requests and by hand. It deploys nothing and needs **no repository secrets**.
+
+| Job | Runs after | Steps |
+|---|---|---|
+| `checks` — Lint, types, unit tests | — | `npm ci` (lockfile enforced; npm cache by `actions/setup-node`), `npm run lint`, `npm run typecheck`, `npm test` |
+| `database` — Database tests | `checks` | `npm ci`; `npx supabase start` on the runner (every migration applied to an empty database); `.github/scripts/check-migrations.sh` (applied count and latest version equal the files in `supabase/migrations`); `.github/scripts/supabase-env.mjs`; `npm run test:db`; database container log on failure |
+| `browser` — Production build and browser tests | `checks` | `npm ci`; `npx playwright install --with-deps chromium`; same throwaway stack and checks; `npm run build`; `npx playwright test --forbid-only`; the app-update test (`-c playwright.update.config.ts`); traces of failed tests uploaded as the `playwright-results` artifact (7 days) |
+
+Isolation: each job's database is a throwaway local Supabase stack inside that job. `supabase-env.mjs` reads its URL and keys from `supabase status`, masks the keys in the log, passes them to later steps through `$GITHUB_ENV`, and stops the job if the address is not `127.0.0.1`/`localhost`, so CI cannot reach the development, staging or production project. Services the app does not use are not started (`studio`, `postgres-meta`, `vector`, `logflare`, `imgproxy`, `edge-runtime`, `realtime`). A `.only` fails the run (Vitest forbids it when `CI` is set; Playwright by `--forbid-only`). Nothing is skipped or retried (`retries: 0`). Superseded runs on the same branch are cancelled.
+
 ## Reading a failed run
 Count skipped tests as not verified. Before calling a failure infrastructure, show it: on this Windows machine a request to `127.0.0.1` is occasionally lost in `wslrelay` (client `ECONNRESET` / `fetch failed` after exactly 30 s; no gateway log entry, or one only at the moment of the reset; no database activity in between). A long hang can also be the computer sleeping: check the Windows System log (Kernel-Power 42/107). Report such runs with their counts; do not rerun until green and report only the green run.
 
