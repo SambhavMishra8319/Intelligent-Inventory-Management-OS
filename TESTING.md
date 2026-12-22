@@ -130,6 +130,24 @@ Workflow `.github/workflows/ci.yml`, Node 24, on pushes to `main` and `implement
 
 Isolation: each job's database is a throwaway local Supabase stack inside that job. `supabase-env.mjs` reads its URL and keys from `supabase status`, masks the keys in the log, passes them to later steps through `$GITHUB_ENV`, and stops the job if the address is not `127.0.0.1`/`localhost`, so CI cannot reach the development, staging or production project. Services the app does not use are not started (`studio`, `postgres-meta`, `vector`, `logflare`, `imgproxy`, `edge-runtime`, `realtime`). A `.only` fails the run (Vitest forbids it when `CI` is set; Playwright by `--forbid-only`). Nothing is skipped or retried (`retries: 0`). Superseded runs on the same branch are cancelled.
 
+## Performance (PRD section 8), measured 2026-12-22
+Production build in Chromium on the development computer, 2,000 products and 5,000 bills on the device. One run each; "slowed" is
+Chromium's 4× processor slowdown, as an estimate of a weak laptop. Measured by hand, not part of the suites.
+
+| Measure | Target | Normal | Slowed 4× |
+|---|---|---|---|
+| Product search, typing to result | 300 ms | 3–5 ms | 8–50 ms |
+| Barcode scan to line on the bill | 300 ms | 79 ms | **1,204 ms** |
+| Saving a product on the device | 500 ms | 62 ms | 187 ms |
+| Completing a sale, click to bill shown (includes opening the bill) | — | 456 ms | 2,626 ms |
+| Opening Products / Stock / Sales / Alerts | — | 421 / 441 / 503 / 567 ms | 2,213 / 713 / 3,568 / 1,616 ms |
+
+Before D68 the normal times for opening Products, Stock, Sales and Alerts were 1,639 / 2,625 / 4,183 / 2,803 ms.
+**Open:** a scan misses the target on the slowed processor; measure on the shop laptop.
+
+Sync: 501 waiting operations were sent in 8.2 s, none failed or left over, and the stock on the server was exact. This used the sync
+engine in Node with a stand-in database on the same computer, so a real network will be slower. One save with 500 waiting took 214 ms there.
+
 ## Reading a failed run
 Count skipped tests as not verified. Before calling a failure infrastructure, show it: on this Windows machine a request to `127.0.0.1` is occasionally lost in `wslrelay` (client `ECONNRESET` / `fetch failed` after exactly 30 s; no gateway log entry, or one only at the moment of the reset; no database activity in between). A long hang can also be the computer sleeping: check the Windows System log (Kernel-Power 42/107). Report such runs with their counts; do not rerun until green and report only the green run.
 

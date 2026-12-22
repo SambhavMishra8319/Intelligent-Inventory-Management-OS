@@ -134,7 +134,9 @@ erDiagram
 - Document numbers: allocated on the device in the same local transaction as the sale; unique on the server; a voided number is kept, never reused.
 - Every posted row records the `op_id` that created it.
 - Cost and profit follow server processing order; offline figures are estimates.
-- Reconciliation job: recompute balances from the ledger and report any difference. It never silently overwrites.
+- Device bill series: unique in the whole business, not only in a shop (D66, migration 26).
+- Batch-tracked products (D65, migration 25): returned goods keep the batch they were sold from; stock from before tracking can be given a batch.
+- Reconciliation job: recompute balances from the ledger and report any difference. It never silently overwrites. An approved correction is recomputed from the ledger when it is applied, and a new check replaces older open findings (D67, migration 27).
 
 ## 7. RLS model
 - Helpers in a non-exposed schema: `is_member(org)`, `has_permission(shop, code)`.

@@ -16,11 +16,11 @@ Each phase ends with: lint, type check, tests, updated checklist, a report, and 
 | 6 Analytics and advanced | Reports, financial dashboard, staff activity, notifications, AI query layer | Reports reconcile to ledger | L |
 | Later | Multiple writing devices, employee phones, SaaS onboarding and billing | Multi-device conflict suite | L |
 
-## Status (2026-12-13)
+## Status (2026-12-22)
 | Phase | Status | Exit test |
 |---|---|---|
 | 0 | Done except your final approval | — |
-| 1a | Built and verified, including MFA enrolment; hosted CI missing | Cross-organization tests pass (tenancy suite) |
+| 1a | Built and verified, including MFA enrolment, several shops, role editing (D66) and hosted CI | Cross-organization tests pass (tenancy suite) |
 | 1b | Built and verified | Service worker acceptance, INT, MIG, REV, local restore, duplicate and second-organization tests pass |
 | 2 | Built and verified | Tree safeguards and merge rules pass |
 | 3 | Built and verified, including reservations | **OFF-1 passes in a real browser**; D6, D7, REC pass |
@@ -29,9 +29,9 @@ Each phase ends with: lint, type check, tests, updated checklist, a report, and 
 | 5b | Built and verified; 80 mm receipt and discount approval tested in the browser (a real thermal printer not yet tried); tax invoices disabled (D18); counter trial pending | Offline billing, tax parity and D14 tests pass; counter trial needs you |
 | 5c | Built and verified | Formula tested |
 | 6 | Reports, dashboard, staff activity, item history in business-event order with before → after (D60), in-app notifications (D57–D59, with a scheduled scan inside the database) and a browser error log (D61) built and tested; AI layer designed only | "Reports reconcile to ledger": all eight report functions tested against the ledger and the operation log (`reconciliation.test.ts`, `report_ledger.test.ts`, 2026-12-14) |
-| Production gate | **Not met**: needs PITR, off-site dumps, restore and laptop-replacement rehearsals, GST confirmation (needs you), hosted CI and the pilot. The test suites now pass repeatably (requests through Docker's forwarder; see CHECKLIST) | — |
+| Production gate | **Not met**: needs PITR, off-site dumps, restore and laptop-replacement rehearsals, GST confirmation (needs you) and the pilot. The test suites now pass repeatably (requests through Docker's forwarder; see CHECKLIST) | — |
 
-Details per item: CHECKLIST.md. Decisions taken during implementation: DECISIONS.md D19–D61 (D47–D49, D51 and D53 are business rules you approved on 2026-12-14; D49 built after your answer to Q14, D51 after Q15, D53 confirmed after Q16).
+Details per item: CHECKLIST.md. Decisions taken during implementation: DECISIONS.md D19–D68 (D47–D49, D51 and D53 are business rules you approved on 2026-12-14; D49 built after your answer to Q14, D51 after Q15, D53 confirmed after Q16).
 
 ## Changes from your original brief
 1. **Smart reorder moved to 5c:** it needs sales, lead times and pending purchases.
