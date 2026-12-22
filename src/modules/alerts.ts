@@ -46,6 +46,13 @@ export function useAvailable() {
   }, [stock, locs, resv]);
 }
 
+/** False until everything the alerts are worked out from has been read, so "nothing needs attention" is never a guess. */
+export function useAlertsReady() {
+  const cat = useCatalog();
+  const { stock, locs } = useAvailable();
+  return !cat.loading && !stock.loading && !locs.loading;
+}
+
 export function useAlerts() {
   const { db, device } = useApp();
   const cat = useCatalog();

@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useApp, useCan } from "@/components/app";
-import { Badge, Card, Empty, LinkButton, PageHeader, Table, Tabs } from "@/components/ui";
-import { useAlerts, useAvailable, todayIST } from "@/modules/alerts";
+import { Badge, Card, Empty, LinkButton, Loading, PageHeader, Table, Tabs } from "@/components/ui";
+import { useAlerts, useAlertsReady, useAvailable, todayIST } from "@/modules/alerts";
 import { useCatalog, useRows } from "@/modules/data";
 import { smartReorder } from "@/modules/domain";
 import { formatQty } from "@/lib/money";
@@ -13,13 +13,14 @@ import { downloadText, toCsv } from "@/lib/csv";
 export default function AlertsPage() {
   const can = useCan();
   const alerts = useAlerts();
+  const ready = useAlertsReady();
   const cat = useCatalog();
   const [tab, setTab] = useState<"alerts" | "reorder">("alerts");
   return (
     <div>
       <PageHeader title="Alerts" subtitle="Worked out on this device, so they also work offline." actions={can("po.create") && <LinkButton href="/purchases/edit" variant="primary">New purchase order</LinkButton>} />
       <Tabs value={tab} onChange={setTab} items={[{ value: "alerts", label: `Alerts (${alerts.length})` }, { value: "reorder", label: "Reorder suggestions" }]} />
-      {tab === "alerts" ? (
+      {!ready ? <Loading /> : tab === "alerts" ? (
         <Card pad={false}>
           <Table head={["", "Alert", "Product", "Suggested order"]} empty={!alerts.length && <Empty title="Nothing needs attention">Set minimum stock on products to get low-stock alerts.</Empty>}>
             {alerts.map((a, i) => <tr key={i}><td><Badge tone={a.severity === "critical" ? "critical" : "low"}>{a.kind.replace(/_/g, " ")}</Badge></td><td>{a.message}</td>

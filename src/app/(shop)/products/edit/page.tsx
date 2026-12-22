@@ -31,6 +31,7 @@ function Edit() {
   const [vs, setVs] = useState<VForm[]>([]);
   const [settings, setSettings] = useState({ min_stock: "", reorder_qty: "", max_stock: "", default_location_id: "" });
   const [image, setImage] = useState<File | null>(null);
+  const [touched, setTouched] = useState(false);   // no complaints about an empty form nobody has typed in yet
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [newCat, setNewCat] = useState(""); const [newBrand, setNewBrand] = useState("");
@@ -119,7 +120,8 @@ function Edit() {
         const ext = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
         const path = `${device.organizationId}/${productId}/${uuidv7()}.${ext}`;
         await db.uploads.put({ id: uuidv7(), path, blob: image, contentType: image.type, status: "pending", attempts: 0, createdAt: new Date().toISOString(), productId });
-        const cur = cat.products.get(productId) as Product | undefined;
+        // the record as just saved: the list on this page does not have a new product, or this edit, yet
+        const cur = (await db.entity("products").get(productId)) as Product | undefined;
         await commit({ type: "product.update", payload: { id: productId, fields: { image_path: path }, base: { image_path: cur?.image_path ?? null } },
           summary: "Product image", rows: cur ? [{ entity: "products", row: { ...(cur as unknown as Row), image_path: path } }] : [] });
       }
@@ -134,7 +136,7 @@ function Edit() {
   return (
     <div>
       <PageHeader title={id ? `Edit ${product?.name ?? "product"}` : "Add product"} />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2" onChange={() => setTouched(true)}>
         <Card title="Details">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Name" className="sm:col-span-2">{(i) => <Input id={i} value={f.name} onChange={(e) => patch({ name: e.target.value })} autoFocus />}</Field>
@@ -182,7 +184,7 @@ function Edit() {
               <Field label="Usual location">{(i) => <LocationSelect id={i} value={settings.default_location_id} onChange={(v) => setSettings({ ...settings, default_location_id: v })} includeSpecial={false} />}</Field>
             </div>
           </Card>}
-          {errors.length > 0 && <Notice tone="critical"><ul className="list-disc pl-4">{[...new Set(errors)].map((e) => <li key={e}>{e}</li>)}</ul></Notice>}
+          {touched && errors.length > 0 && <Notice tone="critical"><ul className="list-disc pl-4">{[...new Set(errors)].map((e) => <li key={e}>{e}</li>)}</ul></Notice>}
           <div className="flex justify-end gap-2"><Button onClick={() => router.back()}>Cancel</Button><Button variant="primary" busy={busy} disabled={errors.length > 0} onClick={save} data-testid="save-product">Save</Button></div>
         </div>
       </div>

@@ -190,13 +190,15 @@ function PendingOps({ id, db }: { id: string; db: import("@/offline/db").ShopDB 
 function useProductImage(path: string | null, productId: string) {
   const { db } = useShop();
   const [url, setUrl] = useState<string | null>(null);
-  const local = useLiveQuery(async () => (path ? (await db.uploads.where("status").anyOf("pending", "failed").toArray()).find((u) => u.path === path) : undefined), [db, path]);
+  const local = useLiveQuery(async () => (path ? (await db.uploads.where("status").anyOf("pending", "failed").toArray()).find((u) => u.path === path) ?? null : null), [db, path]);
   useEffect(() => {
-    let revoke: string | null = null;
+    let revoke: string | null = null, live = true;
+    if (local === undefined) return;   // the device's own queue is still being read: do not ask the server yet
     if (local?.blob) { revoke = URL.createObjectURL(local.blob); setUrl(revoke); }
-    else if (path && navigator.onLine) void deviceClient().storage.from("product-images").createSignedUrl(path, 300).then(({ data }) => setUrl(data?.signedUrl ?? null));
+    else if (path && navigator.onLine) void deviceClient().storage.from("product-images").createSignedUrl(path, 300)
+      .then(({ data }) => { if (live) setUrl(data?.signedUrl ?? null); });   // a late answer never replaces a newer photo
     else setUrl(null);
-    return () => { if (revoke) URL.revokeObjectURL(revoke); };
+    return () => { live = false; if (revoke) URL.revokeObjectURL(revoke); };
   }, [local, path, productId]);
   return url;
 }
