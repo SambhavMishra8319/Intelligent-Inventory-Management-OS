@@ -1,13 +1,15 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavigate } from "@/components/navigate";
 import { Trash2 } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { BatchSelect, LocationSelect, ProductPicker } from "@/components/pickers";
 import { ApproverPrompt } from "@/components/approve";
 import { Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Tabs, toast } from "@/components/ui";
-import { useLocations, useReservations, useStock, type CatalogItem } from "@/modules/data";
-import { batchCreate, stockAdjust, stockCondition, stockIn, stockOut, stockTransfer } from "@/modules/ops";
+import { useLocations, useRows, useReservations, useStock, type CatalogItem } from "@/modules/data";
+import { stockAdjust, stockCondition, stockIn, stockOut, stockTransfer } from "@/modules/ops";
+import { newBatchProblems, resolveBatches, type NewBatch } from "@/modules/batches";
 import { cmp, formatQty, fromUnits, parseQty, toUnits } from "@/lib/money";
 import { SaveError } from "@/offline/commands";
 import { STOCK_CONDITIONS } from "@/lib/conditions";
@@ -20,12 +22,13 @@ export default function MovePage() { return <Suspense><Move /></Suspense>; }
 
 function Move() {
   const sp = useSearchParams();
-  const router = useRouter();
+  const navigate = useNavigate();
   const can = useCan();
-  const { actor, commit } = useShop();
+  const { db, actor, commit } = useShop();
   const stock = useStock();
   const resv = useReservations();
   const { info } = useLocations();
+  const batches = useRows("batches");
   const [mode, setMode] = useState<Mode>((sp.get("mode") as Mode) || "in");
   const [from, setFrom] = useState(sp.get("from") ?? sp.get("location") ?? "");
   const [to, setTo] = useState(sp.get("to") ?? (sp.get("mode") === "in" ? sp.get("location") ?? "" : ""));
@@ -53,7 +56,7 @@ function Move() {
   for (const l of lines) {
     const q = parseQty(l.qty);
     if (!q || toUnits(q) <= 0n) { problems.push(`Enter a quantity for ${l.item.label}.`); continue; }
-    if (l.item.product.track_batch && !l.batchId && !(mode === "in" && l.newBatch?.no)) problems.push(`Choose a batch for ${l.item.label}.`);
+    if (l.item.product.track_batch && !l.batchId && !(mode === "in" && l.newBatch?.no.trim())) problems.push(`Choose a batch for ${l.item.label}.`);
     const h = have(l);
     if (h !== null && (mode !== "adjust" || l.dir === "-") && cmp(q, h) > 0)
       problems.push(`${l.item.label}: only ${formatQty(h)} recorded at ${info.get(fromLoc!)?.label}. It may still be saved; the server decides when it syncs.`);
@@ -68,6 +71,9 @@ function Move() {
       if (moving > movable) problems.push(`${lines.find((l) => l.item.variant.id === vid)!.item.label}: ${formatQty(fromUnits(held, 3))} here is reserved for customers; only ${formatQty(fromUnits(movable < 0n ? 0n : movable, 3))} can be moved. Release or change the reservation first.`);
     }
   }
+  const isTyped = (l: Line) => mode === "in" && l.item.product.track_batch && !l.batchId && !!l.newBatch?.no.trim();
+  const typedBatch = (l: Line): NewBatch => ({ variantId: l.item.variant.id, label: l.item.label, batchNo: l.newBatch!.no, expiry: l.newBatch!.expiry, trackExpiry: l.item.product.track_expiry });
+  problems.push(...newBatchProblems(lines.filter(isTyped).map(typedBatch), batches ?? []));
   const blocking = problems.filter((p) => !p.includes("may still be saved"));
 
   async function save(approver: string | null) {
@@ -75,14 +81,9 @@ function Move() {
     try {
       const actorId = actor!.userId;
       // new batches are created first (their own operation; the stock operation depends on it)
-      const resolved: Line[] = [];
-      for (const l of lines) {
-        if (mode === "in" && l.item.product.track_batch && !l.batchId && l.newBatch?.no) {
-          const b = batchCreate(l.item.variant.id, l.newBatch.no.trim(), l.newBatch.expiry || null, null);
-          await commit(b.input);
-          resolved.push({ ...l, batchId: b.id });
-        } else resolved.push(l);
-      }
+      const typed = lines.filter(isTyped);
+      const ids = await resolveBatches(db, commit, typed.map(typedBatch));
+      const resolved = lines.map((l) => { const i = typed.indexOf(l); return i < 0 ? l : { ...l, batchId: ids[i] }; });
       const base = resolved.map((l) => ({ variantId: l.item.variant.id, batchId: l.batchId || null, qty: parseQty(l.qty)!, label: l.item.label }));
       if (mode === "in") await commit(stockIn(actorId, base.map((b) => ({ ...b, locationId: to })), reference, reason, opening ? "opening" : undefined));
       else if (mode === "out") await commit(stockOut(actorId, base.map((b) => ({ ...b, locationId: from })), reason, approver));
@@ -93,7 +94,7 @@ function Move() {
         fromCondition: l.fromCondition, toCondition: l.toCondition })), reason, approver));
       toast.ok("Saved on this device. It will sync automatically.");
       setLines([]); setReason(""); setReference("");
-      if (sp.get("back")) router.push(sp.get("back")!);
+      if (sp.get("back")) navigate(sp.get("back")!);
     } catch (e) {
       toast.error(e instanceof SaveError ? e.message : String((e as Error).message ?? e));
     } finally { setBusy(false); }
@@ -140,7 +141,7 @@ function Move() {
                         <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} />
                         {!l.batchId && <><Input aria-label="New batch number" placeholder="New batch no." className="w-32" value={l.newBatch?.no ?? ""} onChange={(e) => upd(l.key, { newBatch: { no: e.target.value, expiry: l.newBatch?.expiry ?? "" } })} />
                           {l.item.product.track_expiry && <Input aria-label="Expiry date" type="date" className="w-40" value={l.newBatch?.expiry ?? ""} onChange={(e) => upd(l.key, { newBatch: { no: l.newBatch?.no ?? "", expiry: e.target.value } })} />}</>}
-                      </div>) : <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} locationId={from} />)}
+                      </div>) : <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} locationId={from} condition={mode === "condition" ? l.fromCondition : "sellable"} />)}
                     <Input aria-label={`Quantity of ${l.item.label}`} className="w-24 text-right num" inputMode="decimal" placeholder="Qty" value={l.qty} onChange={(e) => upd(l.key, { qty: e.target.value })} />
                     <Button variant="ghost" aria-label="Remove line" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 className="size-4" /></Button>
                   </li>

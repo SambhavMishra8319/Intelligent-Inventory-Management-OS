@@ -9,6 +9,7 @@ import { uuidv7 } from "@/lib/ids";
 import { documentNumber, financialYear, lineAmounts, type PriceMode } from "@/lib/tax";
 import { fromUnits, toUnits } from "@/lib/money";
 import { fulfilledRows, type Reservation } from "./reservations";
+import { takeFrom, type BatchQty } from "./batches";
 
 const now = () => new Date().toISOString();
 const neg = (q: string) => fromUnits(-toUnits(q), 3);
@@ -83,12 +84,6 @@ export function variantSettings(shopId: string, variantId: string, current: Row 
     rows: [{ entity: "shop_variant_settings", row: { id: (current?.id as string) ?? uuidv7(), shop_id: shopId, variant_id: variantId,
       min_stock: 0, max_stock: null, reorder_qty: 0, default_location_id: null, ...(current ?? {}), ...s } as Row }] };
 }
-
-export const batchCreate = (variantId: string, batchNo: string, expiryDate: string | null, mrp: string | null) => {
-  const id = uuidv7();
-  return { id, input: { type: "batch.create", payload: { id, variantId, batchNo, expiryDate, mrp }, summary: `New batch ${batchNo}`,
-    rows: [{ entity: "batches", row: { id, variant_id: variantId, batch_no: batchNo, expiry_date: expiryDate, mrp } }] } as CommitInput };
-};
 
 // ---------------------------------------------------------------- stock
 export interface StockLine { variantId: string; batchId?: string | null; locationId: string; condition?: string; qty: string; label?: string }
@@ -177,7 +172,9 @@ export interface CartItem { lineId: string; variantId: string; batchId: string |
 export interface Payment { method: "cash" | "upi" | "card" | "credit"; amount: string; reference?: string }
 
 export function saleComplete(p: { seriesCode: string; actor: string; customerId: string | null; priceMode: PriceMode; items: CartItem[];
-  payments: Payment[]; notes?: string; approver?: string | null; reservations?: Reservation[] }): { saleId: string; input: CommitInput; documentNoRef: { value: string } } {
+  payments: Payment[]; notes?: string; approver?: string | null; reservations?: Reservation[];
+  /** sellable stock of a product at a location, first expiry first: the device lowers the batches the server will take (D63) */
+  stockAt?: (variantId: string, locationId: string) => BatchQty[] }): { saleId: string; input: CommitInput; documentNoRef: { value: string } } {
   const saleId = uuidv7();
   const fy = financialYear();
   const documentNoRef = { value: "" };
@@ -192,6 +189,13 @@ export function saleComplete(p: { seriesCode: string; actor: string; customerId:
   const paid = fromUnits(p.payments.filter((x) => x.method !== "credit").reduce((t, x) => t + toUnits(x.amount), 0n));
   const credit = fromUnits(p.payments.filter((x) => x.method === "credit").reduce((t, x) => t + toUnits(x.amount), 0n));
   const at = now();
+  const cells = new Map<string, BatchQty[]>();
+  const effects = lines.filter((l) => l.locationId).flatMap((l) => {
+    const k = `${l.locationId}|${l.variantId}`;
+    if (!cells.has(k)) cells.set(k, (p.stockAt?.(l.variantId, l.locationId!) ?? []).map((c) => ({ ...c })));
+    const taken = l.batchId ? [{ batchId: l.batchId, qty: l.qty }] : takeFrom(cells.get(k)!, l.qty);
+    return taken.map((t) => ({ locationId: l.locationId!, variantId: l.variantId, batchId: t.batchId, condition: "sellable", delta: neg(t.qty) }));
+  });
   const paymentIds = p.payments.map(() => uuidv7());   // stable: rows may be read more than once
   const payloadLines = lines.map(({ _gross, ...l }) => { void _gross; return l; });
   const input: CommitInput = {
@@ -200,7 +204,7 @@ export function saleComplete(p: { seriesCode: string; actor: string; customerId:
       lines: payloadLines, payments: p.payments.map((x) => ({ method: x.method, amount: x.amount, reference: x.reference ?? null })), totals },
     approverUserId: p.approver ?? null,
     summary: `Sale ${totals.grandTotal}`,
-    effects: lines.filter((l) => l.locationId).map((l) => ({ locationId: l.locationId!, variantId: l.variantId, batchId: l.batchId, condition: "sellable", delta: neg(l.qty) })),
+    effects,
     prepare: async (tx) => {
       const n = await tx.nextCounter(`docno:sale:${fy}`);
       const no = documentNumber(p.seriesCode, fy, n);

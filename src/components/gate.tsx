@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "./navigate";
 import { useLiveQuery } from "dexie-react-hooks";
 import { KeyRound, UserPlus, ShieldAlert } from "lucide-react";
 import { useApp } from "./app";
@@ -14,8 +14,8 @@ import { downloadText } from "@/lib/csv";
 
 export function Gate({ children }: { children: ReactNode }) {
   const { phase } = useApp();
-  const router = useRouter();
-  useEffect(() => { if (phase === "unregistered") router.replace("/setup"); }, [phase, router]);
+  const navigate = useNavigate();
+  useEffect(() => { if (phase === "unregistered") navigate("/setup", { replace: true }); }, [phase, navigate]);
   if (phase === "loading" || phase === "unregistered") return <Loading label="Opening Smart Shop" />;
   if (phase === "db_error") return <DbErrorScreen />;
   if (phase === "revoked") return <RevokedScreen />;

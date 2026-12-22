@@ -78,3 +78,41 @@ test("typing while a new category or brand is being saved keeps what was typed",
   await expect(page.getByRole("heading", { name: "Glass tumbler" })).toBeVisible();
   await ctx.close();
 });
+
+test("typing between a finished category save and the next render keeps the category", async () => {
+  test.setTimeout(180_000);
+  const owner = await createOwner("race2");
+  const { ctx, page } = await launch(newProfileDir());
+  // React schedules renders through MessagePort: holding its messages fixes the order "saved, typed, rendered" (CI run 49565434022)
+  await page.addInitScript(() => {
+    const post = MessagePort.prototype.postMessage as (this: MessagePort, ...a: unknown[]) => void;
+    const held: [MessagePort, unknown[]][] = [];
+    let on = false;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...a: unknown[]) { if (on) held.push([this, a]); else post.apply(this, a); };
+    (window as unknown as { __holdRenders: (v: boolean) => void }).__holdRenders = (v) => { on = v; if (!v) for (const [p, a] of held.splice(0)) post.apply(p, a); };
+  });
+  await setupThroughUi(page, owner);
+  await page.goto("/money");
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await page.getByRole("button", { name: "Add expense" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("New category").fill("Refreshments");
+  const add = await dialog.getByRole("button", { name: "Add" }).elementHandle();
+  const amount = await dialog.getByLabel("Amount (₹)").elementHandle();
+  await page.evaluate(async ([addEl, amountEl]) => {
+    const hold = (window as unknown as { __holdRenders: (v: boolean) => void }).__holdRenders;
+    const saved = new Promise((r) => window.addEventListener("smartshop:saved", r, { once: true }));
+    hold(true);
+    (addEl as HTMLButtonElement).click();
+    await saved;
+    await new Promise((r) => setTimeout(r, 100));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amountEl, "250");
+    amountEl!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    hold(false);
+  }, [add, amount]);
+  await expect(dialog.getByLabel("Category", { exact: true }).locator("option:checked")).toHaveText("Refreshments");
+  await expect(dialog.getByLabel("Amount (₹)")).toHaveValue("250");
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+  await ctx.close();
+});

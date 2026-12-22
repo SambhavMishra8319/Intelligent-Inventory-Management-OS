@@ -95,6 +95,49 @@ describe("D5 simple products and D6 conditions", () => {
     expect((await op(O, "batch.create", { id: batchId, variantId, batchNo: "B1", expiryDate: "2027-01-31" })).status).toBe("applied");
     expect((await op(O, "stock.in", { documentId: id(), lines: [{ variantId, batchId, locationId: s, qty: "4" }] })).status).toBe("applied");
   });
+
+  it("a new batch needs a valid expiry date only when the product tracks expiry dates (D64)", async () => {
+    const batch = async (batchId: string) => (await admin().from("batches").select("batch_no,expiry_date").eq("id", batchId).maybeSingle()).data;
+    const { productId, variantId } = await product(O, "Curd", "30.00", { track_batch: true, track_expiry: true });
+    const b = id();
+    const create = (over: Record<string, unknown>) => op(O, "batch.create", { id: b, variantId, batchNo: "E1", ...over });
+    for (const expiryDate of [undefined, null, "", "  "]) expect(await create({ expiryDate })).toMatchObject({ status: "rejected", reason: "expiry_required" });
+    for (const expiryDate of ["2027-02-30", "31-01-2027", "soon", "0202-01-01"]) expect(await create({ expiryDate })).toMatchObject({ status: "rejected", reason: "invalid_expiry_date" });
+    expect(await batch(b)).toBeNull();
+    expect((await create({ expiryDate: "2027-01-31" })).status).toBe("applied");
+    expect(await create({ id: id(), expiryDate: "2027-01-31" })).toMatchObject({ status: "conflict", reason: "duplicate_batch" });
+
+    // not tracked: no date needed. Turning tracking on later leaves that batch usable, and work sent again is accepted
+    const plain = await product(O, "Rope", "30.00", { track_batch: true }); const p = id(), s = await location(O, "EX");
+    expect((await op(O, "batch.create", { id: p, variantId: plain.variantId, batchNo: "R1", expiryDate: null })).status).toBe("applied");
+    expect((await op(O, "product.update", { id: plain.productId, fields: { track_expiry: true }, base: { track_expiry: false } })).status).toBe("applied");
+    expect((await op(O, "stock.in", { documentId: id(), lines: [{ variantId: plain.variantId, batchId: p, locationId: s, qty: "4" }] })).status).toBe("applied");
+    expect((await op(O, "batch.create", { id: p, variantId: plain.variantId, batchNo: "R1", expiryDate: null })).status).toBe("applied");
+
+    // editing
+    const edit = (batchId: string, to: string | null, base: string | null) => op(O, "batch.update", { batchId, fields: { expiry_date: to }, base: { expiry_date: base } });
+    expect((await edit(p, "2027-06-30", null)).status).toBe("applied");
+    expect(await batch(p)).toEqual({ batch_no: "R1", expiry_date: "2027-06-30" });
+    expect(await edit(p, "2027-07-31", null)).toMatchObject({ status: "conflict", reason: "same_field_edited" });
+    expect(await edit(p, null, "2027-06-30")).toMatchObject({ status: "rejected", reason: "expiry_required" });
+    expect((await op(O, "product.update", { id: productId, fields: { track_expiry: false }, base: { track_expiry: true } })).status).toBe("applied");
+    expect((await edit(b, null, "2027-01-31")).status).toBe("applied");
+  });
+
+  it("a refused batch is replaced by one with a date, and the stock waiting for it is accepted (D64)", async () => {
+    const s = await location(O, "EY");
+    const { variantId } = await product(O, "Paneer", "30.00", { track_batch: true, track_expiry: true });
+    const b = { id: id(), variantId, batchNo: "P1", expiryDate: null as string | null };
+    const first = await envelope(O, "batch.create", b);
+    expect((await send(O, first)).reason).toBe("expiry_required");
+    const goods = { documentId: id(), lines: [{ variantId, batchId: b.id, locationId: s, qty: "4" }] };
+    const stock = await envelope(O, "stock.in", goods, { dependsOn: [first.opId] });
+    expect((await send(O, stock)).status).toBe("missing_dependency");
+    const second = await envelope(O, "batch.create", { ...b, expiryDate: "2027-01-31" }, { supersedes: first.opId });
+    expect((await send(O, second)).status).toBe("applied");
+    expect((await send(O, { ...stock, dependsOn: [second.opId] })).status).toBe("applied");
+    expect(await balance(O, variantId, s)).toBe(4);
+  });
 });
 
 describe("locations (Phase 2 safeguards)", () => {

@@ -8,6 +8,7 @@ import { relTime } from "@/components/shell";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, Modal, Notice, PageHeader, Stat, Tabs, toast } from "@/components/ui";
 import { retryOperation } from "@/offline/sync";
 import { decryptPayload } from "@/offline/vault";
+import { expiryProblem, needsExpiry, resendBatchWithExpiry } from "@/modules/batches";
 import { buildRecoveryExport, exportFileName } from "@/offline/export";
 import type { OutboxRow } from "@/offline/db";
 import type { StockEffect } from "@/offline/commands";
@@ -24,6 +25,7 @@ const REASONS: Record<string, string> = {
   duplicate_barcode: "This barcode belongs to another product.", has_children: "The location still contains other locations.",
   location_holds_stock: "The location still holds stock.", cycle: "A location cannot be moved inside itself.", invalid_state: "The record is no longer in a state that allows this.",
   already_resolved: "Already resolved by someone else.", cost_already_assigned: "Cost was already entered.",
+  expiry_required: "This batch needs an expiry date.", invalid_expiry_date: "The expiry date of this batch is not valid.",
 };
 
 export default function SyncCentre() {
@@ -83,8 +85,9 @@ export default function SyncCentre() {
 }
 
 function OpCard({ o }: { o: OutboxRow }) {
-  const { db, actor, commit } = useShop();
+  const { db, actor, session, commit, runSync } = useShop();
   const can = useCan();
+  const [expiry, setExpiry] = useState<string | null>(null);
   const people = useLiveQuery(() => db.local_users.toArray(), [db]) ?? [];
   const [edit, setEdit] = useState(false);
   const [ask, setAsk] = useState(false);
@@ -124,6 +127,7 @@ function OpCard({ o }: { o: OutboxRow }) {
         <Button onClick={async () => { await retryOperation(db, o.seq); toast.ok("Will retry at the next sync."); }}>Retry as is</Button>
         {reason.endsWith("approval_required") || reason.endsWith("over_receipt") || reason.endsWith("count_stale") ? <Button onClick={() => setAsk(true)}>Approve and resubmit</Button> : null}
         {effectsFor(o.type, (o.envelope?.payload ?? {}) as Record<string, unknown>) && !o.cipher && <Button onClick={() => setEdit(true)}>Change quantities</Button>}
+        {needsExpiry(o) && <Button variant="primary" onClick={async () => setExpiry(String((await db.entity("batches").get(String(o.envelope?.payload.id)))?.expiry_date ?? ""))}>Add expiry date</Button>}
         {!isSale && canDiscard && <ConfirmButton needReason confirm="Discard this entry? It is kept on record as discarded and never sent. A manager can still see it." onConfirm={async (why) => {
           await db.transaction("rw", db.outbox, db.effects, async () => {
             await db.outbox.update(o.seq, { status: "discarded", lastError: `Discarded on device: ${why}` });
@@ -140,6 +144,18 @@ function OpCard({ o }: { o: OutboxRow }) {
           if (reason.endsWith("over_receipt")) p.acceptOverDelivery = true;
           await resubmit({ payload: o.cipher ? undefined : p, approver: u });
         }} />
+      {expiry !== null && <Modal open onClose={() => setExpiry(null)} title={`Expiry date of batch ${String(o.envelope?.payload.batchNo ?? "")}`}
+        footer={<><Button onClick={() => setExpiry(null)}>Cancel</Button><Button variant="primary" disabled={!!expiryProblem(expiry, true)} onClick={async () => {
+          try {
+            await resendBatchWithExpiry(db, session!, o.opId, expiry);
+            setExpiry(null); toast.ok("Saved on this device. The entries waiting for this batch will sync after it.");
+            // the batch is newer than the entries waiting for it, so they go in the following run
+            await runSync("batch-expiry"); await runSync("batch-expiry");
+          } catch (e) { toast.error(String((e as Error).message ?? e)); }
+        }}>Save and send again</Button></>}>
+        <p className="mb-3 text-[13px] text-muted">Stock entries that use this batch are kept and wait for it.</p>
+        <Field label="Expiry date">{(i) => <Input id={i} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />}</Field>
+      </Modal>}
       {edit && <EditQuantities o={o} onClose={() => setEdit(false)} onSave={async (payload) => { await resubmit({ payload }); setEdit(false); }} />}
     </Card>
   );

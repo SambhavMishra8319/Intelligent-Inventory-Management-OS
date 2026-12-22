@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavigate } from "@/components/navigate";
 import { ScanLine } from "lucide-react";
 import { CameraScanner } from "@/components/pickers";
 import { Button, Card, Input, Notice, PageHeader } from "@/components/ui";
@@ -12,7 +13,7 @@ export default function ScanPage() { return <Suspense><Scan /></Suspense>; }
 
 function Scan() {
   const sp = useSearchParams();
-  const router = useRouter();
+  const navigate = useNavigate();
   const cat = useCatalog();
   const locs = useLocations();
   const [cam, setCam] = useState(false);
@@ -20,8 +21,8 @@ function Scan() {
   const [miss, setMiss] = useState<string | null>(null);
   function resolve(raw: string) {
     const r = resolveScan(raw, { locationIds: locs.byId, locationCodes: [...locs.info].map(([id, i]) => [id, i.codes] as [string, string[]]), exactCode: cat.exactCode });
-    if (r.kind === "location") return router.push(`/locations/view?id=${r.id}`);
-    if (r.kind === "product") return router.push(`/products/view?id=${r.productId}`);
+    if (r.kind === "location") return navigate(`/locations/view?id=${r.id}`);
+    if (r.kind === "product") return navigate(`/products/view?id=${r.productId}`);
     if (r.kind === "unknown_location") return setMiss("This location label is not known on this device (another shop, or not synced yet).");
     setMiss(`Nothing found for “${r.text}”.`);
   }

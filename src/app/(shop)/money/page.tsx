@@ -71,6 +71,8 @@ function Expenses() {
   const [add, setAdd] = useState(false);
   const saving = useSubmitOnce();
   const [f, setF] = useState({ categoryId: "", amount: "", paidVia: "cash", expenseDate: todayIST(), payee: "", note: "" });
+  // edits apply to the latest form: "Add" for a category may finish between a keystroke and the last render
+  const patch = (p: Partial<typeof f>) => setF((cur) => ({ ...cur, ...p }));
   const [newCat, setNewCat] = useState("");
   const month = todayIST().slice(0, 7);
   const [m, setM] = useState(month);
@@ -98,18 +100,18 @@ function Expenses() {
         <Button variant="primary" busy={saving.busy} disabled={!!err} onClick={() => saving.run(async () => {
           try {
             await commit(expenseCreate({ ...f, amount: parseMoney(f.amount, false)!, payee: f.payee.trim(), note: f.note.trim() }, device.shopId));
-            toast.ok("Saved on this device."); setAdd(false); setF((cur) => ({ ...cur, amount: "", payee: "", note: "" }));
+            toast.ok("Saved on this device."); setAdd(false); patch({ amount: "", payee: "", note: "" });
           } catch (e) { toast.error(String((e as Error).message ?? e)); } })}>Save</Button></>}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Category">{(i) => <Select id={i} value={f.categoryId} onChange={(e) => setF({ ...f, categoryId: e.target.value })}><option value="">Choose</option>
+          <Field label="Category">{(i) => <Select id={i} value={f.categoryId} onChange={(e) => patch({ categoryId: e.target.value })}><option value="">Choose</option>
             {(cats ?? []).filter((c) => !c.archived_at).map((c) => <option key={c.id} value={c.id}>{c.name as string}</option>)}</Select>}</Field>
           {can("finance.view") && <Field label="New category">{(i) => <div className="flex gap-1"><Input id={i} value={newCat} onChange={(e) => setNewCat(e.target.value)} />
-            <Button disabled={!newCat.trim()} onClick={async () => { const id = uuidv7(); await commit(upsertEntity("expense_category.upsert", "expense_categories", null, id, { name: newCat.trim() }, `Add category ${newCat}`)!); setF((cur) => ({ ...cur, categoryId: id })); setNewCat(""); }}>Add</Button></div>}</Field>}
-          <Field label="Amount (₹)">{(i) => <Input id={i} value={f.amount} inputMode="decimal" onChange={(e) => setF({ ...f, amount: e.target.value })} />}</Field>
-          <Field label="Paid via">{(i) => <Select id={i} value={f.paidVia} onChange={(e) => setF({ ...f, paidVia: e.target.value })}>{METHODS.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
-          <Field label="Date">{(i) => <Input id={i} type="date" value={f.expenseDate} onChange={(e) => setF({ ...f, expenseDate: e.target.value })} />}</Field>
-          <Field label="Paid to">{(i) => <Input id={i} value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })} />}</Field>
-          <Field label="Note" className="sm:col-span-2">{(i) => <Input id={i} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />}</Field>
+            <Button disabled={!newCat.trim()} onClick={async () => { const id = uuidv7(); await commit(upsertEntity("expense_category.upsert", "expense_categories", null, id, { name: newCat.trim() }, `Add category ${newCat}`)!); patch({ categoryId: id }); setNewCat(""); }}>Add</Button></div>}</Field>}
+          <Field label="Amount (₹)">{(i) => <Input id={i} value={f.amount} inputMode="decimal" onChange={(e) => patch({ amount: e.target.value })} />}</Field>
+          <Field label="Paid via">{(i) => <Select id={i} value={f.paidVia} onChange={(e) => patch({ paidVia: e.target.value })}>{METHODS.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
+          <Field label="Date">{(i) => <Input id={i} type="date" value={f.expenseDate} onChange={(e) => patch({ expenseDate: e.target.value })} />}</Field>
+          <Field label="Paid to">{(i) => <Input id={i} value={f.payee} onChange={(e) => patch({ payee: e.target.value })} />}</Field>
+          <Field label="Note" className="sm:col-span-2">{(i) => <Input id={i} value={f.note} onChange={(e) => patch({ note: e.target.value })} />}</Field>
         </div>
       </Modal>
     </div>
@@ -140,6 +142,10 @@ function SupplierBills() {
   const returnCosts = useCosts<{ id: string; supplier_id: string; amount: string }>("purchase_return_costs") ?? [];
   const credits = useCosts<{ id: string; supplier_id: string; return_id: string; amount: string; credit_date: string }>("supplier_return_credits") ?? [];
   const pendingCredits = usePendingCostOps<{ returnId: string; amount: string }>("cost.supplier_credit");
+  // saved here, not yet confirmed by the server: counted in "Owed" and marked, so a bill is not entered or paid twice (D63)
+  const pendingInvoices = usePendingCostOps<{ id: string; supplierId: string; invoiceNo: string; invoiceDate: string; amount: string }>("cost.purchase_invoice")
+    .filter((p) => !invoices.some((i) => i.id === p.id));
+  const pendingPayments = usePendingCostOps<{ id: string; supplierId: string; amount: string }>("cost.supplier_payment").filter((p) => !payments.some((x) => x.id === p.id));
   const returns = useRows("purchase_returns");
   const returnLines = useRows("purchase_return_items");
   const [pay, setPay] = useState<{ supplierId: string; amount: string; method: string; reference: string } | null>(null);
@@ -152,6 +158,11 @@ function SupplierBills() {
   for (const p of payments) owed.set(p.supplier_id, (owed.get(p.supplier_id) ?? 0n) - toUnits(p.amount));
   for (const r of returnCosts) owed.set(r.supplier_id, (owed.get(r.supplier_id) ?? 0n) - toUnits(r.amount));
   for (const x of credits) owed.set(x.supplier_id, (owed.get(x.supplier_id) ?? 0n) - toUnits(x.amount));
+  for (const i of pendingInvoices) owed.set(i.supplierId, (owed.get(i.supplierId) ?? 0n) + toUnits(i.amount));
+  for (const p of pendingPayments) owed.set(p.supplierId, (owed.get(p.supplierId) ?? 0n) - toUnits(p.amount));
+  const waiting = new Set([...pendingInvoices, ...pendingPayments].map((x) => x.supplierId));
+  const allInvoices = [...invoices.map((i) => ({ ...i, pending: false })), ...pendingInvoices.map((p) => ({ id: p.id, supplier_id: p.supplierId, invoice_no: p.invoiceNo,
+    invoice_date: p.invoiceDate, amount: p.amount, pending: true }))].sort((a, b) => b.invoice_date.localeCompare(a.invoice_date));
   // returns of damaged customer returns: no automatic credit; the supplier's confirmed credits are recorded here (D51)
   const recovery = (returns ?? []).filter((r) => (returnLines ?? []).some((l) => l.return_id === r.id && l.recovery))
     .sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)));
@@ -160,7 +171,7 @@ function SupplierBills() {
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       <Card title="Owed to suppliers" pad={false}><Table head={["Supplier", "Owed", ""]} empty={!owed.size && <Empty title="No supplier bills recorded" />}>
-        {[...owed].map(([sid, v]) => <tr key={sid}><td>{name(sid)}</td><td className="num">{formatINR(fromUnits(v))}</td>
+        {[...owed].map(([sid, v]) => <tr key={sid}><td>{name(sid)}</td><td className="num">{formatINR(fromUnits(v))}{waiting.has(sid) && <> <Badge tone="low">includes entries waiting to sync</Badge></>}</td>
           <td className="text-right"><Button size="sm" onClick={() => setPay({ supplierId: sid, amount: v > 0n ? fromUnits(v) : "", method: "bank", reference: "" })}>Record payment</Button></td></tr>)}
       </Table></Card>
       {recovery.length > 0 && <Card className="lg:col-span-2" title="Returns of damaged customer returns: supplier credit" pad={false}>
@@ -171,7 +182,7 @@ function SupplierBills() {
             <td className="text-right"><Button size="sm" onClick={() => setCr({ returnId: r.id, supplierId: r.supplier_id as string, amount: "", creditDate: todayIST(), reference: "" })}>Record credit</Button></td></tr>)}
         </Table></Card>}
       <Card title="Invoices" pad={false}><Table head={["Supplier", "Invoice", "Date", "Amount"]}>
-        {invoices.sort((a, b) => b.invoice_date.localeCompare(a.invoice_date)).map((i) => <tr key={i.id}><td>{name(i.supplier_id)}</td><td>{i.invoice_no}</td><td>{i.invoice_date}</td><td className="num">{formatINR(i.amount)}</td></tr>)}
+        {allInvoices.map((i) => <tr key={i.id}><td>{name(i.supplier_id)}</td><td>{i.invoice_no}</td><td>{i.invoice_date}</td><td className="num">{formatINR(i.amount)}{i.pending && <> <Badge tone="low">waiting to sync</Badge></>}</td></tr>)}
       </Table></Card>
       {cr && <Modal open onClose={() => setCr(null)} title={`Credit from ${name(cr.supplierId)}`} footer={<><Button onClick={() => setCr(null)}>Cancel</Button>
         <Button variant="primary" busy={saving.busy} disabled={!parseMoney(cr.amount, false) || !cr.creditDate} onClick={() => saving.run(async () => {

@@ -7,9 +7,10 @@ import { ProductPicker, ShelfChip } from "@/components/pickers";
 import { ApproverPrompt, userGrants } from "@/components/approve";
 import { Receipt, printReceipt } from "@/components/receipt";
 import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Select, cx, toast } from "@/components/ui";
-import { useCatalog, useLocations, useReservations, useShopInfo, useStock, taxRateFor, type CatalogItem } from "@/modules/data";
+import { useCatalog, useLocations, useReservations, useRows, useShopInfo, useStock, taxRateFor, type CatalogItem } from "@/modules/data";
 import { isHolding, type Reservation } from "@/modules/reservations";
 import { saleComplete, type CartItem, type Payment } from "@/modules/ops";
+import { fefo } from "@/modules/batches";
 import { cartTotals, lineAmounts, type PriceMode } from "@/lib/tax";
 import { cmp, formatINR, formatQty, fromUnits, parseMoney, parseQty, toUnits } from "@/lib/money";
 import { uuidv7 } from "@/lib/ids";
@@ -25,6 +26,7 @@ export default function SellPage() {
   const stock = useStock();
   const resv = useReservations();
   const catalog = useCatalog();
+  const batchRows = useRows("batches");
   const [pickReserved, setPickReserved] = useState(false);
   const { list: locs } = useLocations();
   const [items, setItems] = useState<CartItem[]>([]);
@@ -212,7 +214,11 @@ export default function SellPage() {
         needApproval={overLimit} limit={limit} approverAllows={(pct) => !exceeds(pct)}
         onPaid={async (payments, approver) => {
           const { input, documentNoRef } = saleComplete({ seriesCode: device.seriesCode, actor: actor!.userId, customerId: customerId || null, priceMode: mode,
-            items, payments, approver, reservations: resv.list });
+            items, payments, approver, reservations: resv.list, stockAt: (variantId, locationId) => {
+              const batches = new Map((batchRows ?? []).map((b) => [b.id, b]));
+              return fefo((stock.byVariant.get(variantId) ?? []).filter((c) => c.locationId === locationId && c.condition === "sellable"), batches)
+                .map((c) => ({ batchId: c.batchId, qty: c.shown }));
+            } });
           try {
             await commit(input);
             const cash = payments.find((p) => p.method === "cash");

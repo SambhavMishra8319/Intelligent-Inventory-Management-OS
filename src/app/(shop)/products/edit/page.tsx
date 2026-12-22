@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate } from "@/components/navigate";
 import { Plus, Trash2 } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { LocationSelect } from "@/components/pickers";
@@ -18,12 +19,15 @@ interface VForm { id: string; existing: boolean; is_default: boolean; name: stri
 function Edit() {
   const id = useSearchParams().get("id");
   const router = useRouter();
+  const navigate = useNavigate();
   const can = useCan();
   const { db, device, commit } = useShop();
   const cat = useCatalog();
   const categories = useRows("categories"), brands = useRows("brands"), units = useRows("units"), taxes = useRows("tax_categories");
   const product = id ? cat.products.get(id) : undefined;
   const [f, setF] = useState({ name: "", category_id: "", brand_id: "", unit_id: "", tax_category_id: "", hsn_code: "", description: "", track_batch: false, track_expiry: false });
+  // edits apply to the latest form: "Add" for a category or brand may finish between a keystroke and the last render
+  const patch = (p: Partial<typeof f>) => setF((cur) => ({ ...cur, ...p }));
   const [vs, setVs] = useState<VForm[]>([]);
   const [settings, setSettings] = useState({ min_stock: "", reorder_qty: "", max_stock: "", default_location_id: "" });
   const [image, setImage] = useState<File | null>(null);
@@ -120,7 +124,7 @@ function Edit() {
           summary: "Product image", rows: cur ? [{ entity: "products", row: { ...(cur as unknown as Row), image_path: path } }] : [] });
       }
       toast.ok("Saved on this device.");
-      router.push(`/products/view?id=${productId}`);
+      navigate(`/products/view?id=${productId}`);
     } catch (e) { toast.error(String((e as Error).message ?? e)); } finally { setBusy(false); }
   }
 
@@ -133,21 +137,21 @@ function Edit() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Details">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Name" className="sm:col-span-2">{(i) => <Input id={i} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus />}</Field>
-            <Field label="Category">{(i) => <div className="flex gap-1"><Select id={i} value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">—</option>{opt(categories as never)}</Select></div>}</Field>
+            <Field label="Name" className="sm:col-span-2">{(i) => <Input id={i} value={f.name} onChange={(e) => patch({ name: e.target.value })} autoFocus />}</Field>
+            <Field label="Category">{(i) => <div className="flex gap-1"><Select id={i} value={f.category_id} onChange={(e) => patch({ category_id: e.target.value })}><option value="">—</option>{opt(categories as never)}</Select></div>}</Field>
             <Field label="New category">{(i) => <div className="flex gap-1"><Input id={i} value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="Name" />
-              <Button disabled={!newCat.trim()} onClick={async () => { const c = await quickAdd("categories", newCat); setF((cur) => ({ ...cur, category_id: c })); setNewCat(""); }}>Add</Button></div>}</Field>
-            <Field label="Brand">{(i) => <Select id={i} value={f.brand_id} onChange={(e) => setF({ ...f, brand_id: e.target.value })}><option value="">—</option>{opt(brands as never)}</Select>}</Field>
+              <Button disabled={!newCat.trim()} onClick={async () => { const c = await quickAdd("categories", newCat); patch({ category_id: c }); setNewCat(""); }}>Add</Button></div>}</Field>
+            <Field label="Brand">{(i) => <Select id={i} value={f.brand_id} onChange={(e) => patch({ brand_id: e.target.value })}><option value="">—</option>{opt(brands as never)}</Select>}</Field>
             <Field label="New brand">{(i) => <div className="flex gap-1"><Input id={i} value={newBrand} onChange={(e) => setNewBrand(e.target.value)} placeholder="Name" />
-              <Button disabled={!newBrand.trim()} onClick={async () => { const c = await quickAdd("brands", newBrand); setF((cur) => ({ ...cur, brand_id: c })); setNewBrand(""); }}>Add</Button></div>}</Field>
-            <Field label="Unit">{(i) => <Select id={i} value={f.unit_id} onChange={(e) => setF({ ...f, unit_id: e.target.value })}><option value="">—</option>{opt(units as never)}</Select>}</Field>
-            <Field label="Tax category">{(i) => <Select id={i} value={f.tax_category_id} onChange={(e) => setF({ ...f, tax_category_id: e.target.value })}><option value="">—</option>{opt(taxes as never)}</Select>}</Field>
-            <Field label="HSN code (optional)">{(i) => <Input id={i} value={f.hsn_code} onChange={(e) => setF({ ...f, hsn_code: e.target.value })} />}</Field>
+              <Button disabled={!newBrand.trim()} onClick={async () => { const c = await quickAdd("brands", newBrand); patch({ brand_id: c }); setNewBrand(""); }}>Add</Button></div>}</Field>
+            <Field label="Unit">{(i) => <Select id={i} value={f.unit_id} onChange={(e) => patch({ unit_id: e.target.value })}><option value="">—</option>{opt(units as never)}</Select>}</Field>
+            <Field label="Tax category">{(i) => <Select id={i} value={f.tax_category_id} onChange={(e) => patch({ tax_category_id: e.target.value })}><option value="">—</option>{opt(taxes as never)}</Select>}</Field>
+            <Field label="HSN code (optional)">{(i) => <Input id={i} value={f.hsn_code} onChange={(e) => patch({ hsn_code: e.target.value })} />}</Field>
             <div className="flex flex-col justify-end gap-1 text-[13px]">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={f.track_batch} onChange={(e) => setF({ ...f, track_batch: e.target.checked, track_expiry: e.target.checked && f.track_expiry })} />Track batches</label>
-              <label className="flex items-center gap-2"><input type="checkbox" disabled={!f.track_batch} checked={f.track_expiry} onChange={(e) => setF({ ...f, track_expiry: e.target.checked })} />Track expiry dates</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={f.track_batch} onChange={(e) => patch({ track_batch: e.target.checked, track_expiry: e.target.checked && f.track_expiry })} />Track batches</label>
+              <label className="flex items-center gap-2"><input type="checkbox" disabled={!f.track_batch} checked={f.track_expiry} onChange={(e) => patch({ track_expiry: e.target.checked })} />Track expiry dates</label>
             </div>
-            <Field label="Description (optional)" className="sm:col-span-2">{(i) => <Textarea id={i} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />}</Field>
+            <Field label="Description (optional)" className="sm:col-span-2">{(i) => <Textarea id={i} value={f.description} onChange={(e) => patch({ description: e.target.value })} />}</Field>
             <Field label="Photo (optional)" className="sm:col-span-2" hint="Uploaded when online; JPEG, PNG or WebP up to 5 MB">{(i) =>
               <Input id={i} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0] ?? null; setImage(file && file.size <= 5 * 1024 * 1024 ? file : null); if (file && file.size > 5 * 1024 * 1024) toast.error("Photo is larger than 5 MB."); }} />}</Field>
           </div>

@@ -93,7 +93,7 @@ function WriteOff() {
                   <div className="min-w-48 flex-1"><p className="font-medium">{l.item.label}</p>
                     <p className="text-[12px] text-muted" data-testid="write-off-quantities">
                       Sellable {formatQty(qtyOf(l, "sellable"))} · Damaged {formatQty(qtyOf(l, "damaged"))} · Expired {formatQty(qtyOf(l, "expired"))}</p></div>
-                  {l.item.product.track_batch && <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} locationId={loc} />}
+                  {l.item.product.track_batch && <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} locationId={loc} condition={l.condition} />}
                   <Select aria-label={`Condition of ${l.item.label}`} className="w-32" value={l.condition} onChange={(e) => upd(l.key, { condition: e.target.value as Cond })}>
                     {WRITE_OFF_CONDITIONS.map((c) => <option key={c} value={c}>{c}</option>)}</Select>
                   <Input aria-label={`Quantity of ${l.item.label}`} className="w-24 text-right num" inputMode="decimal" placeholder="Qty" value={l.qty}

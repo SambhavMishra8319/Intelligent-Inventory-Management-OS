@@ -51,7 +51,7 @@ Section 8 lists changes for offline-first; section 9 lists changes from the arch
 - `product_variants` (product_id, is_default, sku, attributes jsonb, selling_price, mrp, price_includes_tax). SKU is generated if blank.
 - `product_barcodes` (variant_id, barcode)
 - `shop_variant_settings` (shop, variant, min_stock, max_stock, reorder_qty, default_location)
-- `batches` (variant, batch_no, expiry_date, mrp)
+- `batches` (variant, batch_no, expiry_date, mrp); expiry_date is required by `batch.create` / `batch.update` when the product tracks expiry dates (migration 24, D64), and may be empty on older rows
 - `serial_numbers` (variant, serial, status, location)
 
 **Stock**

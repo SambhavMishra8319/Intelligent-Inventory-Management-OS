@@ -3,14 +3,16 @@ import { businessDate } from "@/lib/dates";
 import { STOCK_CONDITIONS } from "@/lib/conditions";
 import { VaultUnlockInline } from "@/components/vault-unlock";
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavigate } from "@/components/navigate";
 import { Trash2 } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { BatchSelect, LocationSelect, ProductPicker } from "@/components/pickers";
 import { ApproverPrompt } from "@/components/approve";
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, toast } from "@/components/ui";
 import { useCatalog, useLocations, useRow, useRows, type CatalogItem } from "@/modules/data";
-import { batchCreate, costAssign, costPurchaseInvoice, purchaseReceive, purchaseReturn } from "@/modules/ops";
+import { costAssign, costPurchaseInvoice, purchaseReceive, purchaseReturn } from "@/modules/ops";
+import { costPerProduct, newBatchProblems, resolveBatches, type NewBatch } from "@/modules/batches";
 import { useVaultUnlocked } from "@/modules/costs";
 import { cmp, formatQty, fromUnits, parseMoney, parseQty, toUnits } from "@/lib/money";
 
@@ -20,15 +22,16 @@ interface RLine { key: string; item: CatalogItem; poItemId: string | null; remai
 
 function Receive() {
   const sp = useSearchParams();
-  const router = useRouter();
+  const navigate = useNavigate();
   const can = useCan();
-  const { actor, commit } = useShop();
+  const { db, actor, commit } = useShop();
   const isReturn = sp.get("return") === "1";
   const poId = sp.get("po");
   const po = useRow("purchase_orders", poId);
   const poItems = (useRows("purchase_order_items") ?? []).filter((i) => i.po_id === poId);
   const suppliers = (useRows("suppliers") ?? []).filter((s) => !s.archived_at);
   const cat = useCatalog();
+  const batches = useRows("batches");
   const locs = useLocations();
   const unlocked = useVaultUnlocked();
   const receiving = locs.list.find((l) => l.kind === "receiving" && !l.archived_at);
@@ -56,42 +59,45 @@ function Receive() {
   const add = (item: CatalogItem) => setLines((ls) => [...ls, { key: crypto.randomUUID(), item, poItemId: null, remaining: null, qty: "", batchId: "", newBatch: "", expiry: "", condition: "sellable", cost: "" }]);
   const upd = (k: string, p: Partial<RLine>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
   const over = lines.filter((l) => l.remaining && parseQty(l.qty) && cmp(parseQty(l.qty)!, l.remaining) > 0);
+  const isTyped = (l: RLine) => !isReturn && l.item.product.track_batch && !l.batchId && !!l.newBatch.trim();
+  const typedBatch = (l: RLine): NewBatch => ({ variantId: l.item.variant.id, label: l.item.label, batchNo: l.newBatch, expiry: l.expiry, trackExpiry: l.item.product.track_expiry });
+  const batchErr = newBatchProblems(lines.filter(isTyped).map(typedBatch), batches ?? [])[0] ?? null;
+  // a half-filled invoice is never dropped without a word
+  const invoiceStarted = !isReturn && unlocked && !!(invoice.no.trim() || invoice.amount.trim() || invoice.tax.trim());
+  const invoiceErr = !invoiceStarted ? null : !invoice.no.trim() ? "Enter the supplier's invoice number." :
+    !parseMoney(invoice.amount, false) ? "Enter the invoice amount, digits only (e.g. 1250.00)." : !invoice.date ? "Enter the invoice date." :
+    parseMoney(invoice.tax || "0") === null ? "The invoice tax must be an amount." : null;
   const err = !supplier ? "Choose the supplier." : !loc ? "Choose the location." : !lines.length ? "Add products." :
     lines.some((l) => !parseQty(l.qty) || toUnits(parseQty(l.qty)!) <= 0n) ? "Enter quantities." :
     lines.some((l) => l.item.product.track_batch && !l.batchId && (isReturn || !l.newBatch.trim())) ? "Choose or enter a batch for batch-tracked products." :
+    batchErr ? batchErr :
     isReturn && !reason.trim() ? "Give a reason for the return." :
-    lines.some((l) => l.cost && parseMoney(l.cost) === null) ? "Costs must be amounts." : null;
+    lines.some((l) => l.cost && parseMoney(l.cost) === null) ? "Costs must be amounts." : invoiceErr;
 
   async function save(approver: string | null) {
     setBusy(true);
     try {
-      const resolved: RLine[] = [];
-      for (const l of lines) {
-        if (!isReturn && l.item.product.track_batch && !l.batchId && l.newBatch.trim()) {
-          const b = batchCreate(l.item.variant.id, l.newBatch.trim(), l.expiry || null, null);
-          await commit(b.input);
-          resolved.push({ ...l, batchId: b.id });
-        } else resolved.push(l);
-      }
+      const typed = lines.filter(isTyped);
+      const ids = await resolveBatches(db, commit, typed.map(typedBatch));
+      const resolved = lines.map((l) => { const i = typed.indexOf(l); return i < 0 ? l : { ...l, batchId: ids[i] }; });
       if (isReturn) {
         await commit(purchaseReturn({ supplierId: supplier, receiptId: null, reason: reason.trim(), reference: reference.trim(),
           lines: resolved.map((l) => ({ variantId: l.item.variant.id, batchId: l.batchId || null, locationId: loc, condition: l.condition, qty: parseQty(l.qty)! })) }));
         toast.ok("Return saved on this device.");
-        router.push("/purchases");
+        navigate("/purchases");
         return;
       }
       const r = purchaseReceive({ po: po ?? null, poItems, supplierId: supplier, locationId: loc, reference: reference.trim(), acceptOverDelivery: over.length > 0, approver,
         lines: resolved.map((l) => ({ poItemId: l.poItemId, variantId: l.item.variant.id, batchId: l.batchId || null, condition: l.condition, qty: parseQty(l.qty)! })) });
       await commit(r.input);
       if (unlocked) {
-        const costs = resolved.filter((l) => l.cost).map((l) => ({ variantId: l.item.variant.id, unitCost: fromUnits(toUnits(parseMoney(l.cost)!), 4) }));
-        const merged = [...new Map(costs.map((c) => [c.variantId, c])).values()];
-        if (merged.length) await commit(costAssign(r.documentId, merged));
-        if (invoice.no.trim() && parseMoney(invoice.amount, false)) await commit(costPurchaseInvoice({ supplierId: supplier, receiptId: r.receiptId, invoiceNo: invoice.no.trim(),
+        const costs = costPerProduct(resolved.filter((l) => l.cost).map((l) => ({ variantId: l.item.variant.id, qty: parseQty(l.qty)!, cost: parseMoney(l.cost)! })));
+        if (costs.length) await commit(costAssign(r.documentId, costs));
+        if (invoiceStarted) await commit(costPurchaseInvoice({ supplierId: supplier, receiptId: r.receiptId, invoiceNo: invoice.no.trim(),
           invoiceDate: invoice.date, dueDate: null, amount: parseMoney(invoice.amount, false)!, taxAmount: parseMoney(invoice.tax || "0") ?? "0.00" }));
       }
       toast.ok("Goods received. Saved on this device.");
-      router.push(po ? `/purchases/view?id=${po.id}` : "/purchases");
+      navigate(po ? `/purchases/view?id=${po.id}` : "/purchases");
     } catch (e) { toast.error(String((e as Error).message ?? e)); } finally { setBusy(false); }
   }
 
@@ -120,7 +126,7 @@ function Receive() {
           {!lines.length ? <Empty title={po ? "Everything on this order has been received" : "Add products"} /> : <ul className="mt-3 divide-y divide-line">{lines.map((l) => (
             <li key={l.key} className="flex flex-wrap items-end gap-2 py-2.5">
               <div className="min-w-48 flex-1"><p className="font-medium">{l.item.label}</p>{l.remaining && <p className="text-[12px] text-muted">{formatQty(l.remaining)} still expected</p>}</div>
-              {l.item.product.track_batch && (isReturn ? <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} locationId={loc} /> : <>
+              {l.item.product.track_batch && (isReturn ? <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} locationId={loc} condition={l.condition} /> : <>
                 <BatchSelect variantId={l.item.variant.id} value={l.batchId} onChange={(v) => upd(l.key, { batchId: v })} />
                 {!l.batchId && <Input aria-label="New batch" placeholder="New batch no." className="w-32" value={l.newBatch} onChange={(e) => upd(l.key, { newBatch: e.target.value })} />}
                 {!l.batchId && l.item.product.track_expiry && <Input aria-label="Expiry" type="date" className="w-40" value={l.expiry} onChange={(e) => upd(l.key, { expiry: e.target.value })} />}</>)}

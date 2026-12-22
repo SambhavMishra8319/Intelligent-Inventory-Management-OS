@@ -206,16 +206,29 @@ export const toast = {
   error: (text: string) => pushToast?.({ tone: "critical", text }),
   info: (text: string) => pushToast?.({ tone: "info", text }),
 };
+const TOASTS_KEY = "smartshop-toasts";
+type KeptToast = { tone: ToastItem["tone"]; text: string; until: number };
 export function Toaster() {
   const [items, setItems] = useState<ToastItem[]>([]);
   useEffect(() => {
     let n = 0;
-    pushToast = (t) => {
+    const live = new Map<number, KeptToast>();
+    const show = (t: KeptToast) => {
       const id = ++n;
-      setItems((x) => [...x, { ...t, id }]);
-      setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), t.tone === "critical" ? 8000 : 3500);
+      live.set(id, t);
+      setItems((x) => [...x, { id, tone: t.tone, text: t.text }]);
+      setTimeout(() => { live.delete(id); setItems((x) => x.filter((i) => i.id !== id)); }, t.until - Date.now());
     };
-    return () => { pushToast = null; };
+    pushToast = (t) => show({ ...t, until: Date.now() + (t.tone === "critical" ? 8000 : 3500) });
+    // offline, opening another screen is a page load (D62): messages still showing are shown again on the next page
+    const keep = () => { if (live.size) sessionStorage.setItem(TOASTS_KEY, JSON.stringify([...live.values()])); };
+    window.addEventListener("pagehide", keep);
+    const kept = sessionStorage.getItem(TOASTS_KEY);
+    sessionStorage.removeItem(TOASTS_KEY);
+    // at least 2 s on the new page, however long it took to open; nothing that ended over a minute ago
+    for (const t of kept ? (JSON.parse(kept) as KeptToast[]) : [])
+      if (Date.now() - t.until < 60_000) show({ ...t, until: Math.max(t.until, Date.now() + 2000) });
+    return () => { pushToast = null; window.removeEventListener("pagehide", keep); };
   }, []);
   return (
     <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-20 z-50 flex flex-col gap-2 md:bottom-4">

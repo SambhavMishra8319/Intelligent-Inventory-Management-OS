@@ -1,7 +1,8 @@
 "use client";
 import { VaultUnlockInline } from "@/components/vault-unlock";
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavigate } from "@/components/navigate";
 import { Trash2 } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { ProductPicker } from "@/components/pickers";
@@ -17,7 +18,7 @@ export default function NewOrderPage() { return <Suspense><NewOrder /></Suspense
 
 function NewOrder() {
   const sp = useSearchParams();
-  const router = useRouter();
+  const navigate = useNavigate();
   const can = useCan();
   const { db, device, commit } = useShop();
   const suppliers = (useRows("suppliers") ?? []).filter((s) => !s.archived_at);
@@ -43,7 +44,7 @@ function NewOrder() {
       const priced = lines.map((l, i) => ({ poItemId: r.items[i].id, unitCost: l.cost ? parseMoney(l.cost)! : null })).filter((x) => x.unitCost) as { poItemId: string; unitCost: string }[];
       if (priced.length && unlocked) await commit(costPoPrices(r.id, priced));
       toast.ok(`Order ${poNo} saved on this device.`);
-      router.push(`/purchases/view?id=${r.id}`);
+      navigate(`/purchases/view?id=${r.id}`);
     } catch (e) { toast.error(String((e as Error).message ?? e)); } finally { setBusy(false); }
   }
   if (!can("po.create")) return <Notice tone="critical">You do not have permission to create orders.</Notice>;

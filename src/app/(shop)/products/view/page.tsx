@@ -7,10 +7,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Archive, Pencil, RotateCcw, X } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
 import { LocationSelect, ShelfChip } from "@/components/pickers";
-import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, LinkButton, Loading, Notice, PageHeader, Table, toast } from "@/components/ui";
+import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, LinkButton, Loading, Notice, PageHeader, Table, toast, useSubmitOnce } from "@/components/ui";
 import { useCatalog, useReservations, useRows, useStock } from "@/modules/data";
 import { useAvailable } from "@/modules/alerts";
 import { barcodeRemove, costSetAverage, variantSettings } from "@/modules/ops";
+import { batchSetExpiry, expiryProblem, needsExpiry, resendBatchWithExpiry } from "@/modules/batches";
 import { useCosts, usePendingCostOps, useVaultUnlocked } from "@/modules/costs";
 import { deviceClient } from "@/lib/supabase/browser";
 import type { Row } from "@/offline/db";
@@ -73,6 +74,7 @@ function View() {
                     <td className="num">{formatQty(c.shown)} {toUnits(c.pending) !== 0n && <Badge tone="info">pending</Badge>}</td>
                     <td className="num">{c.condition === "sellable" && resv.reservedAt(c.variantId, c.locationId) > 0n ? formatQty(resv.at(c.variantId, c.locationId).reserved) : ""}</td></tr>)}
                 </Table>
+                {p.track_batch && <Batches variantId={v.variant.id} trackExpiry={p.track_expiry} />}
                 {can("catalogue.edit") && <StockLevels key={String(s?.id ?? "none")} variantId={v.variant.id} current={s ?? null} onSave={async (vals) => { await commit(variantSettings(device.shopId, v.variant.id, s ?? null, vals)); toast.ok("Saved on this device."); }} />}
                 <CostBox variantId={v.variant.id} />
               </Card>
@@ -94,6 +96,42 @@ function View() {
 function BatchLabel({ id }: { id: string }) {
   const b = useRows("batches")?.find((x) => x.id === id);
   return b ? <span className="ml-1 text-[12px] text-muted">batch {b.batch_no as string}{b.expiry_date ? ` · exp ${b.expiry_date}` : ""}</span> : null;
+}
+
+/** Batches of one variant; the expiry date can be corrected, also for batches saved before a date was required (D64). */
+function Batches({ variantId, trackExpiry }: { variantId: string; trackExpiry: boolean }) {
+  const can = useCan();
+  const { db, session, commit } = useShop();
+  const rows = useLiveQuery(async () => (await db.entity("batches").where("variant_id").equals(variantId).toArray())
+    .sort((a, b) => String(a.expiry_date ?? "9999").localeCompare(String(b.expiry_date ?? "9999")) || String(a.batch_no).localeCompare(String(b.batch_no))), [db, variantId]);
+  const [edit, setEdit] = useState<{ id: string; date: string } | null>(null);
+  const saving = useSubmitOnce();
+  if (!rows?.length) return null;
+  const save = (b: Row) => saving.run(async () => {
+    try {
+      // the server refused this batch for want of a date: send it again instead of changing a batch it does not have
+      const refused = (await db.outbox.where("status").equals("failed").toArray()).find((o) => needsExpiry(o) && o.envelope?.payload.id === b.id);
+      if (refused && edit!.date) await resendBatchWithExpiry(db, session!, refused.opId, edit!.date);
+      else { const input = batchSetExpiry(b, edit!.date, trackExpiry); if (input) await commit(input); }
+      toast.ok("Saved on this device."); setEdit(null);
+    } catch (e) { toast.error(String((e as Error).message ?? e)); }
+  });
+  return (
+    <div className="mt-3" data-testid="batches">
+      <Table head={["Batch", "Expiry date", ""]}>
+        {rows.map((b) => {
+          const editing = edit?.id === b.id, problem = editing ? expiryProblem(edit.date, trackExpiry) : null;
+          return <tr key={b.id}><td>{b.batch_no as string}</td>
+            <td>{editing ? <><Input type="date" className="w-40" aria-label={`Expiry date of batch ${b.batch_no}`} value={edit.date} aria-invalid={!!problem} onChange={(e) => setEdit({ id: b.id, date: e.target.value })} />
+              {problem && <p role="alert" className="mt-1 text-[13px] text-critical">{problem[0].toUpperCase() + problem.slice(1)}</p>}</>
+              : (b.expiry_date as string) ?? (trackExpiry ? <Badge tone="low">no expiry date</Badge> : "—")}</td>
+            <td className="text-right">{can("catalogue.edit") && (editing ? <span className="inline-flex gap-1"><Button size="sm" onClick={() => setEdit(null)}>Cancel</Button>
+              <Button size="sm" variant="primary" busy={saving.busy} disabled={!!problem} onClick={() => void save(b)}>Save date</Button></span>
+              : <Button size="sm" aria-label={`Change expiry date of batch ${b.batch_no}`} onClick={() => setEdit({ id: b.id, date: (b.expiry_date as string) ?? "" })}>Change date</Button>)}</td></tr>;
+        })}
+      </Table>
+    </div>
+  );
 }
 
 function StockLevels({ current, onSave }: { variantId: string; current: Record<string, unknown> | null; onSave: (v: Record<string, unknown>) => Promise<void> }) {

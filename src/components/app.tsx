@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useRouter } from "next/navigation";
+import { setServerDown, useNavigate } from "./navigate";
 import { registryDb, shopDb, getMeta, setMeta, type DeviceRecord, type LocalUser, type ShopDB } from "@/offline/db";
 import { SyncEngine, supabaseTransport, type EngineState } from "@/offline/sync";
 import { commit as commitOp, type ActorSession, type CommitInput } from "@/offline/commands";
@@ -77,7 +77,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       () => { const s = getUserSession(); return s ? supabaseTransport(s.client) : null; },
       { onEpochChange: () => console.warn("Server epoch changed: replaying retained operations") });
     setEngine(eng);
-    const unsub = eng.subscribe(setSync);
+    const unsub = eng.subscribe((s) => { setSync(s); if (!s.running && s.lastReport) setServerDown(s.lastReport.offline); });
     return () => { unsub(); };
   }, [db, device]);
 
@@ -211,8 +211,8 @@ export function useSyncCounts() {
 
 export function useRequireRegistered() {
   const { phase } = useApp();
-  const router = useRouter();
-  useEffect(() => { if (phase === "unregistered") router.replace("/setup"); }, [phase, router]);
+  const navigate = useNavigate();
+  useEffect(() => { if (phase === "unregistered") navigate("/setup", { replace: true }); }, [phase, navigate]);
 }
 
 export async function requestPersistence(db: ShopDB) {

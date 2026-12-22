@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/components/navigate";
 import { CheckCircle2, Store } from "lucide-react";
 import { Button, Card, Field, Input, Notice, Select, Toaster } from "@/components/ui";
 import { useApp, requestPersistence } from "@/components/app";
@@ -23,7 +23,7 @@ const STORAGE_STUCK = "This browser's storage did not respond. Close other tabs 
 /** Online setup: sign in, create or choose the organization and shop, register this device, set a PIN. */
 export default function SetupPage() {
   const { phase, reload, unlock } = useApp();
-  const router = useRouter();
+  const navigate = useNavigate();
   const [step, setStep] = useState<Step>("signin");
   const [s, setS] = useState<UserSession | null>(null);
   const [shops, setShops] = useState<{ id: string; name: string; organization_id: string }[]>([]);
@@ -37,7 +37,7 @@ export default function SetupPage() {
     return (
       <Center><Card title="This device is already set up">
         <p className="mb-3 text-muted">To register it again, the Owner must first remove it in Settings.</p>
-        <Button variant="primary" onClick={() => router.push("/")}>Open the app</Button>
+        <Button variant="primary" onClick={() => navigate("/")}>Open the app</Button>
       </Card></Center>
     );
   }
@@ -118,7 +118,7 @@ export default function SetupPage() {
           const u = await db.local_users.get(s.userId);
           if (u) unlock(u);
           setStep("done");
-          router.replace("/");
+          navigate("/", { replace: true });
         } catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
       }} />}
       {step === "done" && <Notice tone="ok" title="Ready"><CheckCircle2 className="inline size-4" /> Opening the app…</Notice>}
