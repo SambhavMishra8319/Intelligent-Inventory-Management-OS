@@ -47,6 +47,7 @@ export function friendlyError(e: unknown): string {
     already_member_of_an_organization: "This account already belongs to a shop organization.",
     user_not_found: "No account with that email. Create the user first.", cannot_remove_last_owner: "The last Owner cannot be removed.",
     only_owner_grants_owner: "Only an Owner can grant the Owner role.", device_not_active: "This device is not active.",
+    shops_organization_id_code_key: "Another shop already has this code.", owner_role_is_fixed: "The Owner role always has every permission.",
     reason_required: "Please give a reason.", "Failed to fetch": "No connection to the server.",
     "signal timed out": "The server did not answer in time. Check the connection and try again.",
     use_own_mfa_settings: "Change your own two-factor sign-in under Settings → Two-factor sign-in.",

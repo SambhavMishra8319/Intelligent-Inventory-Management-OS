@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCan, useShop } from "@/components/app";
 import { OnlineGate } from "@/components/online";
 import { relTime } from "@/components/shell";
-import { Badge, Button, Card, Field, Input, Loading, Modal, Notice, PageHeader, Select, Table, toast } from "@/components/ui";
+import { Badge, Button, Card, ConfirmButton, Field, Input, Loading, Modal, Notice, PageHeader, Select, Table, toast } from "@/components/ui";
 import { friendlyError, type UserSession } from "@/lib/supabase/browser";
 
 interface Dev { id: string; shop_id: string; name: string; series_code: string; status: string; last_seen_at: string | null; app_version: string | null; pending_count: number | null; revoke_reason: string | null }
@@ -15,13 +15,20 @@ export default function DevicesPage() {
 }
 
 function Devices({ s }: { s: UserSession }) {
-  const { device } = useShop();
+  const { device, runSync } = useShop();
   const [devs, setDevs] = useState<Dev[] | null>(null);
   const [primary, setPrimary] = useState<string | null>(null);
   const [revoke, setRevoke] = useState<Dev | null>(null);
+  const [people, setPeople] = useState<{ device_id: string; user_id: string; name: string }[]>([]);
   const load = useCallback(async () => {
-    const [d, sh] = await Promise.all([s.client.from("devices").select("id,shop_id,name,series_code,status,last_seen_at,app_version,pending_count,revoke_reason").eq("organization_id", device.organizationId),
-      s.client.from("shops").select("id,primary_device_id").eq("id", device.shopId).single()]);
+    const [d, sh, du, pr] = await Promise.all([s.client.from("devices").select("id,shop_id,name,series_code,status,last_seen_at,app_version,pending_count,revoke_reason").eq("organization_id", device.organizationId),
+      s.client.from("shops").select("id,primary_device_id").eq("id", device.shopId).single(),
+      s.client.from("device_users").select("device_id,user_id").eq("organization_id", device.organizationId).is("revoked_at", null),
+      s.client.from("profiles").select("id,full_name,email")]);
+    const e = sh.error ?? du.error ?? pr.error;
+    if (e) toast.error(friendlyError(e));
+    const names = new Map((pr.data ?? []).map((p) => [p.id as string, (p.full_name || p.email) as string]));
+    setPeople((du.data ?? []).map((x) => ({ device_id: x.device_id as string, user_id: x.user_id as string, name: names.get(x.user_id as string) ?? "Unknown" })));
     if (d.error) toast.error(friendlyError(d.error)); else setDevs(d.data as Dev[]);
     setPrimary((sh.data?.primary_device_id as string) ?? null);
   }, [s, device]);
@@ -30,10 +37,14 @@ function Devices({ s }: { s: UserSession }) {
   return (
     <>
       <Card pad={false}>
-        <Table head={["Device", "Series", "Status", "Last seen", "Waiting ops", ""]}>
+        <Table head={["Device", "Series", "Status", "People", "Last seen", "Waiting ops", ""]}>
           {devs.map((d) => <tr key={d.id}>
             <td>{d.name}{d.id === device.deviceId && <span className="text-muted"> (this one)</span>} {d.id === primary && <Badge tone="ok">primary</Badge>}</td>
             <td>{d.series_code}</td><td><Badge tone={d.status === "active" ? "ok" : "critical"}>{d.status}</Badge>{d.revoke_reason && <span className="ml-1 text-[12px] text-muted">{d.revoke_reason}</span>}</td>
+            <td><ul className="flex flex-col gap-1">{people.filter((p) => p.device_id === d.id).map((p) => <li key={p.user_id} className="flex items-center gap-2">{p.name}
+              {p.user_id !== s.userId && d.status === "active" && <ConfirmButton confirm={`Remove ${p.name} from ${d.name}? They can no longer unlock it after its next sync. Work they have not sent is held for review. They can enrol again online.`}
+                onConfirm={async () => { const { error } = await s.client.rpc("unenroll_device_user", { p_device: d.id, p_user: p.user_id });
+                  if (error) toast.error(friendlyError(error)); else { toast.ok(`${p.name} removed from ${d.name}.`); void load(); void runSync("people"); } }}>Remove</ConfirmButton>}</li>)}</ul></td>
             <td>{relTime(d.last_seen_at)}</td><td className="num">{d.pending_count ?? ""}</td>
             <td className="text-right">{d.status === "active" && <div className="flex justify-end gap-2">
               {d.id !== primary && d.shop_id === device.shopId && <Button size="sm" onClick={async () => { const { error } = await s.client.rpc("set_primary_device", { p_shop: device.shopId, p_device: d.id });

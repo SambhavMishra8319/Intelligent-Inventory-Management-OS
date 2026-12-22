@@ -156,6 +156,7 @@ export class SyncEngine {
       if (report.offline) return report;
       await this.pull(report);
       if (report.offline) return report;
+      await this.removeRevokedPeople();
       await this.pullCosts();
       await this.uploads();
       await this.housekeeping();
@@ -367,6 +368,21 @@ export class SyncEngine {
       }
       await this.db.meta.bulkPut([{ key: "cursor", value: page.nextCursor }, { key: "epoch", value: page.epoch },
         { key: "headSeq", value: page.headSeq }]);
+    });
+  }
+
+  /**
+   * People removed from this device, or disabled in the business, lose their PIN here once the pull has caught up, so they
+   * can no longer unlock it (D66). Their unsent work stays in the outbox and is held for review by the server.
+   */
+  private async removeRevokedPeople() {
+    const { local_users } = this.db;
+    await this.db.transaction("rw", local_users, this.db.table("device_users"), this.db.table("memberships"), async () => {
+      for (const u of await local_users.toArray()) {
+        const enrolment = (await this.db.table("device_users").where("user_id").equals(u.userId).toArray()).find((d) => d.device_id === this.device.deviceId);
+        const member = await this.db.table("memberships").where("user_id").equals(u.userId).first();
+        if (enrolment?.revoked_at || (member && member.status !== "active")) await local_users.delete(u.userId);
+      }
     });
   }
 

@@ -18,7 +18,10 @@ export async function userGrants(db: ShopDB, userId: string, shopId: string, fal
     if (codes.includes("sale.discount")) discount = Math.max(discount, Number(ur.discount_limit_pct ?? 0));
     if (codes.includes("po.approve")) approval = Math.max(approval, Number(ur.approval_limit ?? 0));
   }
-  if (!urs.length) fallback.forEach((c) => perms.add(c));
+  // the enrolment snapshot counts only until this person's records have synced; afterwards no role means no permission (D66)
+  const member = await db.entity("memberships").where("user_id").equals(userId).first();
+  if (member && member.status !== "active") return { perms: new Set<string>(), discount: 0, approval: 0 };
+  if (!urs.length && !member) fallback.forEach((c) => perms.add(c));
   return { perms, discount, approval };
 }
 

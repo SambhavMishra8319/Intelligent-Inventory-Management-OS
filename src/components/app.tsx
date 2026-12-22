@@ -125,6 +125,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setActor(u); setPhase("ready");
   }, []);
 
+  // removed from this device, or disabled, while unlocked: lock at once (D66)
+  const removed = useLiveQuery(async () => !!db && !!actor && !(await db.local_users.get(actor.userId)), [db, actor?.userId]);
+  useEffect(() => { if (removed) lock(); }, [removed, lock]);
+
   // auto-lock after inactivity
   const last = useRef(0);
   useEffect(() => {
@@ -175,7 +179,7 @@ export function usePermissions(): Set<string> {
     const urs = await db.entity("user_roles").where("user_id").equals(actor.userId).toArray();
     const mem = await db.entity("memberships").where("user_id").equals(actor.userId).first();
     if (mem && mem.status !== "active") return new Set<string>();
-    if (!urs.length) return null;
+    if (!urs.length && !mem) return null;   // not synced yet: the enrolment snapshot applies (D66)
     const set = new Set<string>();
     for (const ur of urs) {
       if (ur.shop_id && ur.shop_id !== device.shopId) continue;
