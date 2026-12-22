@@ -46,6 +46,8 @@ test("write-off of damaged and expired stock offline: quantities shown apart, li
   await page.getByLabel("Condition of Glass Jar").selectOption("expired");
   await qty.fill("2");
   await page.getByTestId("save-write-off").click();
+  // the first write-off's message may still be showing: the cleared form tells that this one is saved
+  await expect(page.getByLabel("Reason", { exact: true })).toHaveValue("");
   await expect(page.getByText("Write-off saved on this device").first()).toBeVisible();
   await pickProduct(page, JAR.search, JAR.option);
   await expect(page.getByTestId("write-off-quantities")).toHaveText("Sellable 3 · Damaged 1 · Expired 0");

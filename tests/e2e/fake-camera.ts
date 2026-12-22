@@ -8,10 +8,11 @@ import QRCode from "qrcode";
  */
 const W = 640, H = 480;
 
-function writeY4m(path: string, luma: Uint8Array, frames = 10) {
+/** Shows each picture for `frames` frames (10 a second); Chromium repeats the file. */
+function writeY4m(path: string, pictures: Uint8Array[], frames = 10) {
   const chroma = Buffer.alloc((W / 2) * (H / 2), 128);
   const parts: Buffer[] = [Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`)];
-  for (let f = 0; f < frames; f++) parts.push(Buffer.from("FRAME\n"), Buffer.from(luma), chroma, chroma);
+  for (const luma of pictures) for (let f = 0; f < frames; f++) parts.push(Buffer.from("FRAME\n"), Buffer.from(luma), chroma, chroma);
   writeFileSync(path, Buffer.concat(parts));
 }
 
@@ -21,15 +22,25 @@ function fill(img: Uint8Array, x: number, y: number, w: number, h: number) {
 }
 
 /** A blank white picture: nothing to decode. */
-export function blankVideo(path: string) { writeY4m(path, canvas()); }
+export function blankVideo(path: string) { writeY4m(path, [canvas()]); }
 
+/**
+ * A QR code at slightly different angles, as from a hand-held camera. ZXing cannot read about one code in ten when the
+ * picture is exactly straight and never moves (location ids are random, so the test failed now and then: CI run
+ * 51112609349); the same codes are read with a tilt of a degree or more.
+ */
 export function qrVideo(path: string, text: string) {
   const qr = QRCode.create(text, { errorCorrectionLevel: "M" });
-  const n = qr.modules.size, scale = Math.floor(Math.min(W, H) * 0.8 / n);
-  const x0 = Math.floor((W - n * scale) / 2), y0 = Math.floor((H - n * scale) / 2);
-  const img = canvas();
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules.get(r, c)) fill(img, x0 + c * scale, y0 + r * scale, scale, scale);
-  writeY4m(path, img);
+  const n = qr.modules.size, scale = Math.floor(Math.min(W, H) * 0.7 / n);
+  writeY4m(path, [0, 2, 5, 8, -3, -6].map((deg) => {
+    const cos = Math.cos(deg * Math.PI / 180), sin = Math.sin(deg * Math.PI / 180), img = canvas();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = x + 0.5 - W / 2, v = y + 0.5 - H / 2;
+      const c = Math.floor((u * cos + v * sin) / scale + n / 2), r = Math.floor((v * cos - u * sin) / scale + n / 2);
+      if (r >= 0 && c >= 0 && r < n && c < n && qr.modules.get(r, c)) img[y * W + x] = 0;
+    }
+    return img;
+  }), 7);
 }
 
 const L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"];
@@ -53,5 +64,5 @@ export function ean13Video(path: string, code: string) {
   bits += "101";
   const m = 5, x0 = Math.floor((W - bits.length * m) / 2), img = canvas();
   for (let i = 0; i < bits.length; i++) if (bits[i] === "1") fill(img, x0 + i * m, 90, m, 300);
-  writeY4m(path, img);
+  writeY4m(path, [img]);
 }
