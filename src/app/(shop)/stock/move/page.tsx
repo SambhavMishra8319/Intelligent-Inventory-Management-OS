@@ -9,7 +9,7 @@ import { ApproverPrompt } from "@/components/approve";
 import { Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Tabs, toast } from "@/components/ui";
 import { useLocations, useRows, useReservations, useStock, type CatalogItem } from "@/modules/data";
 import { stockAdjust, stockCondition, stockIn, stockOut, stockTransfer } from "@/modules/ops";
-import { newBatchProblems, resolveBatches, type NewBatch } from "@/modules/batches";
+import { batchOf, newBatchProblems, resolveBatches, type NewBatch } from "@/modules/batches";
 import { cmp, formatQty, fromUnits, parseQty, toUnits } from "@/lib/money";
 import { SaveError } from "@/offline/commands";
 import { STOCK_CONDITIONS } from "@/lib/conditions";
@@ -84,7 +84,7 @@ function Move() {
       const typed = lines.filter(isTyped);
       const ids = await resolveBatches(db, commit, typed.map(typedBatch));
       const resolved = lines.map((l) => { const i = typed.indexOf(l); return i < 0 ? l : { ...l, batchId: ids[i] }; });
-      const base = resolved.map((l) => ({ variantId: l.item.variant.id, batchId: l.batchId || null, qty: parseQty(l.qty)!, label: l.item.label }));
+      const base = resolved.map((l) => ({ variantId: l.item.variant.id, batchId: batchOf(l.batchId), qty: parseQty(l.qty)!, label: l.item.label }));
       if (mode === "in") await commit(stockIn(actorId, base.map((b) => ({ ...b, locationId: to })), reference, reason, opening ? "opening" : undefined));
       else if (mode === "out") await commit(stockOut(actorId, base.map((b) => ({ ...b, locationId: from })), reason, approver));
       else if (mode === "transfer") await commit(stockTransfer(actorId, base.map((b) => ({ ...b, locationId: from, toLocationId: to })), reference));
@@ -157,7 +157,7 @@ function Move() {
           </div>
         </Card>
       </div>
-      <ApproverPrompt open={ask} onClose={() => setAsk(false)} perm="stock.adjust" reason="Stock removal and corrections need a manager."
+      <ApproverPrompt open={ask} onClose={() => setAsk(false)} perm="stock.adjust" canSkip reason="Stock removal and corrections need a manager."
         onApproved={(u) => { setAsk(false); void save(u); }} />
       {needsApproval && ask === false && lines.length > 0 && blocking.length === 0 && (
         <p className="mt-2 text-right text-[12px] text-muted">No manager here? <button className="text-primary hover:underline" onClick={() => save(null)}>Save for review</button></p>)}

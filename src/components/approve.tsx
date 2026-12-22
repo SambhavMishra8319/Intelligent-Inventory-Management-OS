@@ -26,8 +26,9 @@ export async function userGrants(db: ShopDB, userId: string, shopId: string, fal
  * A second enrolled person approves on this device with their own PIN (Q12). The server re-checks the approver's
  * permission when the operation syncs; this prompt only records who approved.
  */
-export function ApproverPrompt({ open, onClose, perm, reason, onApproved, check }: {
+export function ApproverPrompt({ open, onClose, perm, reason, onApproved, check, canSkip }: {
   open: boolean; onClose: () => void; perm: string; reason: string;
+  /** the screen also offers to save without approval, for review after sync */ canSkip?: boolean;
   onApproved: (userId: string) => void; check?: (g: { perms: Set<string>; discount: number; approval: number }) => string | null;
 }) {
   const { db, device, actor } = useApp();
@@ -54,7 +55,7 @@ export function ApproverPrompt({ open, onClose, perm, reason, onApproved, check 
     <Modal open={open} onClose={onClose} title="Manager approval"
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!who || pin.length < 4} onClick={approve}>Approve</Button></>}>
       <p className="mb-3">{reason}</p>
-      {others.length === 0 ? <p className="text-muted">No other person is enrolled on this device. A manager must add themselves first (lock screen → Add a person). You can also save it unapproved: it will wait in the Sync Centre for review.</p> : (
+      {others.length === 0 ? <p className="text-muted">No other person is enrolled on this device. A manager must add themselves first (lock screen → Add a person).{canSkip && " You can also save it for review: it will wait in the Sync Centre."}</p> : (
         <div className="flex flex-col gap-3">
           <Field label="Approver">{(id) => <Select id={id} value={who} onChange={(e) => setWho(e.target.value)}><option value="">Choose</option>
             {others.map((u) => <option key={u.userId} value={u.userId}>{u.name}</option>)}</Select>}</Field>

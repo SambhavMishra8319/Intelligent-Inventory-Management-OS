@@ -8,6 +8,7 @@ import { ApproverPrompt } from "@/components/approve";
 import { Button, Card, Empty, Field, Input, Notice, PageHeader, Select, toast, useSubmitOnce } from "@/components/ui";
 import { useLocations, useStock, type CatalogItem } from "@/modules/data";
 import { stockWriteOff } from "@/modules/ops";
+import { batchOf } from "@/modules/batches";
 import { formatQty, parseQty, toUnits } from "@/lib/money";
 import { WRITE_OFF_CONDITIONS, WRITE_OFF_REASONS, type WriteOffReason } from "@/lib/conditions";
 import { SaveError } from "@/offline/commands";
@@ -61,7 +62,7 @@ function WriteOff() {
 
   const save = (approver: string | null) => saving.run(async () => {
     try {
-      await commit(stockWriteOff(actor!.userId, lines.map((l) => ({ variantId: l.item.variant.id, batchId: l.batchId || null, locationId: loc,
+      await commit(stockWriteOff(actor!.userId, lines.map((l) => ({ variantId: l.item.variant.id, batchId: batchOf(l.batchId), locationId: loc,
         condition: l.condition, qty: parseQty(l.qty)!, label: l.item.label })), reason as WriteOffReason, note, approver));
       toast.ok("Write-off saved on this device. It will sync automatically.");
       setLines([]); setNote(""); setReason("");
@@ -111,7 +112,7 @@ function WriteOff() {
             <p className="mt-2 text-right text-[12px] text-muted">No manager here? <button className="text-primary hover:underline" onClick={() => void save(null)}>Save for review</button></p>)}
         </Card>
       </div>
-      <ApproverPrompt open={ask} onClose={() => setAsk(false)} perm="stock.adjust" reason="Write-offs need a manager."
+      <ApproverPrompt open={ask} onClose={() => setAsk(false)} perm="stock.adjust" canSkip reason="Write-offs need a manager."
         onApproved={(u) => { setAsk(false); void save(u); }} />
     </div>
   );

@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Camera, Search, X } from "lucide-react";
 import { useApp } from "./app";
 import { useCatalog, useLocations, useStock, type CatalogItem } from "@/modules/data";
 import { Button, Input, Modal, Select, cx } from "./ui";
-import { formatQty } from "@/lib/money";
+import { formatQty, toUnits } from "@/lib/money";
+import { NO_BATCH } from "@/modules/batches";
 
 /** The location code chip ("GF · A · A1 · 02"): same text as the printed QR label. */
 export function ShelfChip({ locationId, className }: { locationId: string | null | undefined; className?: string }) {
@@ -134,16 +135,19 @@ export function CameraScanner({ open, onClose, onCode }: { open: boolean; onClos
 }
 
 /** Batch select for batch-tracked products (FEFO order). With a location it shows what is there in `condition`. */
-export function BatchSelect({ variantId, value, onChange, locationId, condition = "sellable", id }: { variantId: string; value: string; onChange: (v: string) => void; locationId?: string; condition?: string; id?: string }) {
+export function BatchSelect({ variantId, value, onChange, locationId, condition = "sellable", id, label = "Batch", extra }: { variantId: string; value: string; onChange: (v: string) => void; locationId?: string; condition?: string; id?: string; label?: string; extra?: ReactNode }) {
   const stock = useStock();
   const { db } = useApp();
   const batches = useLiveQuery(async () => (db ? await db.entity("batches").where("variant_id").equals(variantId).toArray() : []), [db, variantId]);
   const sorted = [...((batches ?? []) as unknown as { id: string; batch_no: string; expiry_date: string | null }[])].sort((a, b) => (a.expiry_date ?? "9999").localeCompare(b.expiry_date ?? "9999"));
+  const here = (batch: string) => locationId ? ` — ${formatQty(stock.qty(variantId, locationId, condition, batch))}${condition === "sellable" ? "" : ` ${condition}`} here` : "";
   return (
-    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label={id ? undefined : "Batch"}>
+    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label={id ? undefined : label}>
       <option value="">Choose batch</option>
       {sorted.map((b) => <option key={b.id} value={b.id}>{b.batch_no}{b.expiry_date ? ` (exp ${b.expiry_date})` : ""}
-        {locationId ? ` — ${formatQty(stock.qty(variantId, locationId, condition, b.id))}${condition === "sellable" ? "" : ` ${condition}`} here` : ""}</option>)}
+        {here(b.id)}</option>)}
+      {(value === NO_BATCH || (locationId && toUnits(stock.qty(variantId, locationId, condition, NO_BATCH)) > 0n)) && <option value={NO_BATCH}>No batch recorded{here(NO_BATCH)}</option>}
+      {extra}
     </Select>
   );
 }

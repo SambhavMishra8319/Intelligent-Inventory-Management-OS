@@ -6,6 +6,7 @@ import { useApp } from "@/components/app";
 import { project, type StockCell } from "@/offline/projection";
 import type { Row, ShopDB } from "@/offline/db";
 import { fromUnits, toUnits } from "@/lib/money";
+import { NO_BATCH } from "./batches";
 import { availability, reservedIndex, type Reservation } from "./reservations";
 
 /** Local live queries over Dexie. Screens never read business data from the server. */
@@ -115,7 +116,7 @@ export function useStock() {
       fromUnits((cs ?? []).filter(pred).reduce((t, c) => t + toUnits(c.shown), 0n), 3);
     return { loading: !data, cells, list, byVariant, byLocation, sum,
       qty: (variantId: string, locationId: string, condition = "sellable", batchId: string | null = null) =>
-        sum(byVariant.get(variantId), (c) => c.locationId === locationId && c.condition === condition && (batchId === null || c.batchId === batchId)) };
+        sum(byVariant.get(variantId), (c) => c.locationId === locationId && c.condition === condition && (batchId === null || (c.batchId ?? NO_BATCH) === batchId)) };
   }, [data]);
 }
 

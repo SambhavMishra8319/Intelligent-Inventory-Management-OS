@@ -12,7 +12,7 @@ import { ApproverPrompt } from "@/components/approve";
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, toast } from "@/components/ui";
 import { useCatalog, useLocations, useRow, useRows, type CatalogItem } from "@/modules/data";
 import { costAssign, costPurchaseInvoice, purchaseReceive, purchaseReturn } from "@/modules/ops";
-import { costPerProduct, newBatchProblems, resolveBatches, type NewBatch } from "@/modules/batches";
+import { batchOf, costPerProduct, newBatchProblems, resolveBatches, type NewBatch } from "@/modules/batches";
 import { useVaultUnlocked } from "@/modules/costs";
 import { cmp, formatQty, fromUnits, parseMoney, parseQty, toUnits } from "@/lib/money";
 
@@ -82,13 +82,13 @@ function Receive() {
       const resolved = lines.map((l) => { const i = typed.indexOf(l); return i < 0 ? l : { ...l, batchId: ids[i] }; });
       if (isReturn) {
         await commit(purchaseReturn({ supplierId: supplier, receiptId: null, reason: reason.trim(), reference: reference.trim(),
-          lines: resolved.map((l) => ({ variantId: l.item.variant.id, batchId: l.batchId || null, locationId: loc, condition: l.condition, qty: parseQty(l.qty)! })) }));
+          lines: resolved.map((l) => ({ variantId: l.item.variant.id, batchId: batchOf(l.batchId), locationId: loc, condition: l.condition, qty: parseQty(l.qty)! })) }));
         toast.ok("Return saved on this device.");
         navigate("/purchases");
         return;
       }
       const r = purchaseReceive({ po: po ?? null, poItems, supplierId: supplier, locationId: loc, reference: reference.trim(), acceptOverDelivery: over.length > 0, approver,
-        lines: resolved.map((l) => ({ poItemId: l.poItemId, variantId: l.item.variant.id, batchId: l.batchId || null, condition: l.condition, qty: parseQty(l.qty)! })) });
+        lines: resolved.map((l) => ({ poItemId: l.poItemId, variantId: l.item.variant.id, batchId: batchOf(l.batchId), condition: l.condition, qty: parseQty(l.qty)! })) });
       await commit(r.input);
       if (unlocked) {
         const costs = costPerProduct(resolved.filter((l) => l.cost).map((l) => ({ variantId: l.item.variant.id, qty: parseQty(l.qty)!, cost: parseMoney(l.cost)! })));

@@ -74,5 +74,32 @@ test("batches offline: typed batch numbers, first expiry first at the till, dama
   const { ledger, balances } = await ledgerAndBalances(dev.shopId);
   expect(balances).toEqual(ledger);
   expect(Object.entries(balances).map(([k, q]) => [k.split("|")[2], k.split("|")[3], q]).sort()).toEqual([[batches![1].id, "damaged", 1], [batches![1].id, "sellable", 5]].sort());
+
+  // D65: a returned pack goes back into its batch; a count tells batches apart and accepts a batch found there
+  await ctx.setOffline(true);
+  await page.goto("/sales");
+  await page.getByRole("link", { name: /000001$/ }).first().click();
+  await page.getByRole("button", { name: "Return items" }).click();
+  await page.getByLabel("Return quantity Milk 1L").fill("1");
+  await page.getByLabel("Reason").fill("Not needed");
+  await expect(page.getByText("Choose the batch printed on the returned pack.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save return" })).toBeDisabled();
+  await page.getByLabel("Batch of returned Milk 1L").selectOption({ label: "B1 (exp 2030-01-31)" });
+  await page.getByRole("button", { name: "Save return" }).click();
+  await expect(page.getByText("Return saved").first()).toBeVisible();
+
+  await page.goto("/stock/count");
+  await pickLocation(page, "Location", "RCV");
+  await expect(page.getByLabel("Counted Milk 1L batch B1", { exact: true })).toBeVisible();
+  await page.getByLabel("Counted Milk 1L batch B2", { exact: true }).fill("4");
+  await page.getByRole("button", { name: /Save count \(1 line, 1 difference\)/ }).click();
+  await expect(page.getByText("Count saved on this device.").first()).toBeVisible();
+
+  await ctx.setOffline(false);
+  await syncNow(page);
+  const after = await ledgerAndBalances(dev.shopId);
+  expect(after.balances).toEqual(after.ledger);
+  expect(Object.entries(after.balances).map(([k, q]) => [k.split("|")[2], k.split("|")[3], q]).sort())
+    .toEqual([[batches![0].id, "sellable", 1], [batches![1].id, "damaged", 1], [batches![1].id, "sellable", 4]].sort());
   await ctx.close();
 });

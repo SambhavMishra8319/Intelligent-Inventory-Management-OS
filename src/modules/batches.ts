@@ -5,6 +5,11 @@ import { uuidv7 } from "@/lib/ids";
 
 /** Batch rules on the device (D63): the same ones the server applies when the work syncs. */
 
+/** Chosen in a batch list: stock recorded before the product's batches were tracked, which has no batch (D65). */
+export const NO_BATCH = "none";
+/** the batch id to record for a choice in a batch list */
+export const batchOf = (choice: string | null | undefined): string | null => (choice && choice !== NO_BATCH ? choice : null);
+
 export interface BatchQty { batchId: string | null; qty: string }
 
 /** First expiry first, then batch number: the order the server takes stock in (op sale.complete). */

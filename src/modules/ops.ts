@@ -232,7 +232,8 @@ const snake = (t: Record<string, string>) => ({ subtotal: t.subtotal, discount_t
   tax_total: t.taxTotal, grand_total: t.grandTotal });
 
 export function saleReturn(p: { seriesCode: string; sale: Row; reason: string; refundMethod: string; approver?: string | null;
-  lines: { item: Row; qty: string; restock: "sellable" | "damaged" | "none"; locationId: string | null }[] }) {
+  lines: { item: Row; qty: string; restock: "sellable" | "damaged" | "none"; locationId: string | null;
+    /** the batch on the returned pack; without it the server uses the batches the sale took (D65) */ batchId?: string | null }[] }) {
   const returnId = uuidv7();
   const refundPaymentId = uuidv7();   // stable: rows may be read more than once
   const fy = financialYear();
@@ -242,7 +243,7 @@ export function saleReturn(p: { seriesCode: string; sale: Row; reason: string; r
     const amt = toUnits(String(l.item.line_total)) * toUnits(l.qty) / toUnits(String(l.item.qty));
     const rounded = toUnits(fromUnits(amt, 2));
     total += rounded;
-    return { saleItemId: l.item.id, qty: l.qty, restock: l.restock, locationId: l.locationId };
+    return { saleItemId: l.item.id, qty: l.qty, restock: l.restock, locationId: l.locationId, ...(l.batchId ? { batchId: l.batchId } : {}) };
   });
   const input: CommitInput = {
     type: "sale.return",
@@ -250,7 +251,7 @@ export function saleReturn(p: { seriesCode: string; sale: Row; reason: string; r
       refundTotal: fromUnits(total), lines },
     approverUserId: p.approver ?? null, summary: `Return on ${p.sale.document_no}`,
     effects: p.lines.filter((l) => l.restock !== "none" && l.locationId).map((l) => ({ locationId: l.locationId!, variantId: l.item.variant_id as string,
-      batchId: (l.item.batch_id as string) ?? null, condition: l.restock, delta: l.qty })),
+      batchId: l.batchId ?? (l.item.batch_id as string) ?? null, condition: l.restock, delta: l.qty })),
     prepare: async (tx) => {
       const n = await tx.nextCounter(`docno:return:${fy}`);
       docRef.value = documentNumber(`${p.seriesCode}R`, fy, n);

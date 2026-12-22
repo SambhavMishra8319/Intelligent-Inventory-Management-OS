@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Printer, Undo2 } from "lucide-react";
 import { useCan, useShop } from "@/components/app";
-import { LocationSelect } from "@/components/pickers";
+import { BatchSelect, LocationSelect } from "@/components/pickers";
 import { ApproverPrompt } from "@/components/approve";
 import { Receipt, printReceipt } from "@/components/receipt";
 import { Badge, Button, Card, Field, Input, Loading, Modal, Notice, PageHeader, Select, Table, toast, useSubmitOnce } from "@/components/ui";
-import { useRow, useRows, useShopInfo } from "@/modules/data";
+import { useCatalog, useRow, useRows, useShopInfo } from "@/modules/data";
 import { saleReturn } from "@/modules/ops";
 import { cmp, formatINR, formatQty, fromUnits, parseQty, toUnits } from "@/lib/money";
 import type { Row } from "@/offline/db";
@@ -73,6 +73,10 @@ function ReturnDialog({ sale, items, onClose }: { sale: Row; items: Row[]; onClo
   const { device, commit } = useShop();
   const [qty, setQty] = useState<Record<string, string>>({});
   const [restock, setRestock] = useState<Record<string, "sellable" | "damaged" | "none">>({});
+  const cat = useCatalog();
+  const [batch, setBatch] = useState<Record<string, string>>({});
+  /** restocked goods of a batch-tracked product: ask for the batch printed on the pack, so its expiry date stays right (D65) */
+  const asksBatch = (i: Row) => !i.batch_id && !!cat.byVariant.get(i.variant_id as string)?.product.track_batch && (restock[i.id] ?? "sellable") !== "none";
   const [loc, setLoc] = useState((items[0]?.location_id as string) ?? "");
   const [reason, setReason] = useState("");
   const [method, setMethod] = useState("cash");
@@ -81,10 +85,12 @@ function ReturnDialog({ sale, items, onClose }: { sale: Row; items: Row[]; onClo
   const lines = items.map((i) => ({ item: i, left: fromUnits(toUnits(String(i.qty)) - toUnits(String(i.qty_returned ?? 0)), 3), q: parseQty(qty[i.id] ?? "") }))
     .filter((l) => l.q && toUnits(l.q) > 0n);
   const err = !lines.length ? "Enter quantities to return." : lines.some((l) => cmp(l.q!, l.left) > 0) ? "More than was sold." : !reason.trim() ? "Give a reason." :
-    lines.some((l) => (restock[l.item.id] ?? "sellable") !== "none") && !loc ? "Choose where returned goods go." : method === "credit" && !sale.customer_id ? "Credit refund needs a customer." : null;
+    lines.some((l) => (restock[l.item.id] ?? "sellable") !== "none") && !loc ? "Choose where returned goods go." : method === "credit" && !sale.customer_id ? "Credit refund needs a customer." :
+    lines.some((l) => asksBatch(l.item) && !batch[l.item.id]) ? "Choose the batch printed on the returned pack." : null;
   const save = (approver: string | null) => saving.run(async () => {
     const r = saleReturn({ seriesCode: device.seriesCode, sale, reason: reason.trim(), refundMethod: method, approver,
-      lines: lines.map((l) => ({ item: l.item, qty: l.q!, restock: restock[l.item.id] ?? "sellable", locationId: (restock[l.item.id] ?? "sellable") === "none" ? null : loc })) });
+      lines: lines.map((l) => ({ item: l.item, qty: l.q!, restock: restock[l.item.id] ?? "sellable", locationId: (restock[l.item.id] ?? "sellable") === "none" ? null : loc,
+        batchId: asksBatch(l.item) && batch[l.item.id] !== "unknown" ? batch[l.item.id] : null })) });
     try {
       await commit(r.input);
       toast.ok(`Return saved. Refund ${formatINR(r.refundTotal)}.`);
@@ -99,7 +105,9 @@ function ReturnDialog({ sale, items, onClose }: { sale: Row; items: Row[]; onClo
           <tr key={i.id}><td>{i.name as string}</td><td className="num">{formatQty(left)}</td>
             <td><Input aria-label={`Return quantity ${i.name}`} className="w-20 text-right" value={qty[i.id] ?? ""} disabled={toUnits(left) <= 0n} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })} /></td>
             <td><Select aria-label="Restock" value={restock[i.id] ?? "sellable"} onChange={(e) => setRestock({ ...restock, [i.id]: e.target.value as "sellable" })}>
-              <option value="sellable">Sellable stock</option><option value="damaged">Damaged stock</option><option value="none">Not restocked</option></Select></td></tr>); })}
+              <option value="sellable">Sellable stock</option><option value="damaged">Damaged stock</option><option value="none">Not restocked</option></Select>
+              {asksBatch(i) && <div className="mt-1"><BatchSelect label={`Batch of returned ${i.name}`} variantId={i.variant_id as string} value={batch[i.id] ?? ""} onChange={(v) => setBatch({ ...batch, [i.id]: v })}
+                extra={<option value="unknown">Cannot be read: use the batch sold</option>} /></div>}</td></tr>); })}
       </Table>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <Field label="Restock location">{(i) => <LocationSelect id={i} value={loc} onChange={setLoc} />}</Field>
