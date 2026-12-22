@@ -5,8 +5,17 @@ import { createOwner, launch, newProfileDir, readDevice, setupThroughUi, unlock,
 
 /** D15 last step: a new build is deployed while the device holds pending work; the update applies and the work syncs. */
 const PORT = Number(process.env.E2E_PORT ?? 3000);
-function start(): ChildProcess { return spawn("npx", ["next", "start", "-p", String(PORT)], { shell: true, stdio: "ignore" }); }
-function stop(p: ChildProcess) { try { execSync(`taskkill /pid ${p.pid} /T /F`, { stdio: "ignore" }); } catch { /* already gone */ } }
+const WINDOWS = process.platform === "win32";
+function start(): ChildProcess { return spawn("npx", ["next", "start", "-p", String(PORT)], { shell: true, stdio: "ignore", detached: !WINDOWS }); }
+/** Ends npx and the server it started. Elsewhere than on Windows they are one process group (detached above). */
+function stop(p: ChildProcess) {
+  try { if (WINDOWS) execSync(`taskkill /pid ${p.pid} /T /F`, { stdio: "ignore" }); else process.kill(-p.pid!, "SIGKILL"); } catch { /* already gone */ }
+}
+/** The old server must be gone: otherwise it keeps the port and the new version is never served. */
+async function down() {
+  for (let i = 0; i < 30; i++) { try { await fetch(`http://localhost:${PORT}/manifest.webmanifest`); } catch { return; } await new Promise((r) => setTimeout(r, 500)); }
+  throw new Error("the old server is still running");
+}
 async function up() {
   for (let i = 0; i < 120; i++) { try { if ((await fetch(`http://localhost:${PORT}/manifest.webmanifest`)).ok) return; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
   throw new Error("server did not start");
@@ -36,6 +45,7 @@ test("app update with pending operations: nothing lost, all synced", async () =>
 
     // a new version is built and deployed
     stop(server);
+    await down();
     execSync("npx next build", { stdio: "ignore", env: { ...process.env, BUILD_ID: `update-${Date.now()}` } });
     server = start();
     await up();
