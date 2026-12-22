@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { vaultUnlocked } from "@/offline/vault";
 
 /**
  * In-app navigation that also works without a server (D62).
@@ -18,7 +19,10 @@ const DOWN_KEY = "smartshop-server-down";
 export function setServerDown(down: boolean) {
   if (down) sessionStorage.setItem(DOWN_KEY, "1"); else sessionStorage.removeItem(DOWN_KEY);
 }
-const servedOffline = () => (!navigator.onLine || sessionStorage.getItem(DOWN_KEY) === "1") && !!navigator.serviceWorker?.controller;
+// a page load locks the cost data again (its key is only in memory): while it is unlocked and the browser is online, the router goes first
+const servedOffline = () => (!navigator.onLine || (sessionStorage.getItem(DOWN_KEY) === "1" && !vaultUnlocked())) && !!navigator.serviceWorker?.controller;
+/** Sent just before this module loads a page, so messages still showing can be carried over (Toaster). */
+export const LEAVING = "smartshop:leaving";
 let watchdog: ReturnType<typeof setTimeout> | undefined;
 
 /** Loads `href` as a page if the address has not changed by the time the router should have finished. */
@@ -29,6 +33,7 @@ function watch(href: string, replace = false) {
 }
 function load(href: string, replace = false) {
   clearTimeout(watchdog);
+  window.dispatchEvent(new Event(LEAVING));
   if (replace) location.replace(href); else location.assign(href);
 }
 

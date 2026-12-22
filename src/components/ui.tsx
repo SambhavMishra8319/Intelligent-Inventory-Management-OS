@@ -3,6 +3,7 @@ import { forwardRef, useCallback, useEffect, useId, useRef, useState, type React
   type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
+import { LEAVING } from "./navigate";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -220,15 +221,16 @@ export function Toaster() {
       setTimeout(() => { live.delete(id); setItems((x) => x.filter((i) => i.id !== id)); }, t.until - Date.now());
     };
     pushToast = (t) => show({ ...t, until: Date.now() + (t.tone === "critical" ? 8000 : 3500) });
-    // offline, opening another screen is a page load (D62): messages still showing are shown again on the next page
+    // offline, opening another screen is a page load (D62): messages still showing are shown again on the next page.
+    // Only then: after a reload or a typed address, an old "Saved" would look like it was about the new page
     const keep = () => { if (live.size) sessionStorage.setItem(TOASTS_KEY, JSON.stringify([...live.values()])); };
-    window.addEventListener("pagehide", keep);
+    window.addEventListener(LEAVING, keep);
     const kept = sessionStorage.getItem(TOASTS_KEY);
     sessionStorage.removeItem(TOASTS_KEY);
     // at least 2 s on the new page, however long it took to open; nothing that ended over a minute ago
     for (const t of kept ? (JSON.parse(kept) as KeptToast[]) : [])
       if (Date.now() - t.until < 60_000) show({ ...t, until: Math.max(t.until, Date.now() + 2000) });
-    return () => { pushToast = null; window.removeEventListener("pagehide", keep); };
+    return () => { pushToast = null; window.removeEventListener(LEAVING, keep); };
   }, []);
   return (
     <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-20 z-50 flex flex-col gap-2 md:bottom-4">
