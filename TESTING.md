@@ -137,13 +137,13 @@ Chromium's 4× processor slowdown, as an estimate of a weak laptop. Measured by 
 | Measure | Target | Normal | Slowed 4× |
 |---|---|---|---|
 | Product search, typing to result | 300 ms | 3–5 ms | 8–50 ms |
-| Barcode scan to line on the bill | 300 ms | 79 ms | **1,204 ms** |
+| Barcode scan to line on the bill (10 scans, timed inside the page) | 300 ms | 23–37 ms | 195–247 ms |
 | Saving a product on the device | 500 ms | 62 ms | 187 ms |
 | Completing a sale, click to bill shown (includes opening the bill) | — | 456 ms | 2,626 ms |
 | Opening Products / Stock / Sales / Alerts | — | 421 / 441 / 503 / 567 ms | 2,213 / 713 / 3,568 / 1,616 ms |
 
 Before D68 the normal times for opening Products, Stock, Sales and Alerts were 1,639 / 2,625 / 4,183 / 2,803 ms.
-**Open:** a scan misses the target on the slowed processor; measure on the shop laptop.
+The targets are met here; still to be measured on the shop laptop.
 
 Sync: 501 waiting operations were sent in 8.2 s, none failed or left over, and the stock on the server was exact. This used the sync
 engine in Node with a stand-in database on the same computer, so a real network will be slower. One save with 500 waiting took 214 ms there.

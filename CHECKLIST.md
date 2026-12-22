@@ -233,7 +233,7 @@ Port 3100 was used because a `next dev` server was running on 3000.
 
 ## Screens and features still not verified in the browser
 - Tested in the browser since 2026-12-22 (CI): batches and expiry (`batches.spec.ts`); supplier bills, payments, alerts and product photos (`supplier-bills.spec.ts`); reconciliation, shops, roles and device removal (`administration.spec.ts`)
-- Purchase returns — DB only
+- Purchase returns: only the return of damaged goods is tested in the browser (`supplier-recovery.spec.ts`); the other cases in the database
 - Reservations from the reservation screens beyond the existing spec; camera scan with a physical camera and printed labels (the camera path is tested with Chromium's fake camera)
 - Staff activity report: render only (item history tested in the browser since D60)
 - PWA install and persistent-storage grant (not possible in Playwright)
