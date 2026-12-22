@@ -11,10 +11,11 @@ import { costSupplierCredit, costSupplierPayment, expenseCreate, expenseReverse,
 import { todayIST } from "@/modules/alerts";
 import { formatINR, fromUnits, parseMoney, toUnits } from "@/lib/money";
 import { uuidv7 } from "@/lib/ids";
+import { businessDate } from "@/lib/dates";
 import { downloadText, toCsv } from "@/lib/csv";
 
 const METHODS = ["cash", "upi", "card", "bank", "cheque"];
-const dayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(iso));
+const dayOf = (iso: string) => businessDate(new Date(iso));
 
 export default function MoneyPage() {
   const can = useCan();

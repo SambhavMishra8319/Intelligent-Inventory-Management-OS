@@ -109,7 +109,7 @@ export default function ImportPage() {
       </Card>
       {rows && <Card className="mt-3" title={`${ok} of ${rows.length} rows ready`} actions={<Button variant="primary" busy={busy} disabled={!ok} onClick={run}>
         {busy ? `Saving ${progress}/${ok}` : `Import ${ok} product(s)`}</Button>} pad={false}>
-        <Table head={["Line", "Name", "SKU", "Price", "Opening", "Status"]}>
+        <Table all head={["Line", "Name", "SKU", "Price", "Opening", "Status"]}>
           {rows.slice(0, 500).map((r) => <tr key={r.line}><td>{r.line}</td><td>{r.data.name}</td><td>{r.data.sku || <span className="text-muted">auto</span>}</td>
             <td className="num">{r.data.price}</td><td className="num">{r.data.opening_qty} {r.data.location}</td>
             <td>{r.errors.length ? <Badge tone="critical">{r.errors.join("; ")}</Badge> : <Badge tone="ok">ok</Badge>}</td></tr>)}

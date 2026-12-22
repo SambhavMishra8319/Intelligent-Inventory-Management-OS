@@ -20,7 +20,7 @@ export default function SalesPage() {
   const today = businessDate();
   const [from, setFrom] = useState(today); const [to, setTo] = useState(today); const [q, setQ] = useState("");
   const name = (id: unknown) => customers?.find((c) => c.id === id)?.name as string | undefined;
-  const list = (sales ?? []).filter((s) => { const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(s.occurred_at as string)); return d >= from && d <= to; })
+  const list = (sales ?? []).filter((s) => { const d = businessDate(new Date(s.occurred_at as string)); return d >= from && d <= to; })
     .filter((s) => !q || String(s.document_no).toLowerCase().includes(q.toLowerCase()) || (name(s.customer_id) ?? "").toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)));
   const total = fromUnits(list.reduce((t, s) => t + toUnits(String(s.grand_total)), 0n));

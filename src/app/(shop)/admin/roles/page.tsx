@@ -48,7 +48,7 @@ function Roles({ s }: { s: UserSession }) {
   return (
     <>
       <Card pad={false}>
-        <Table head={["May do", ...data.roles.map((r) => r.name)]}>
+        <Table all head={["May do", ...data.roles.map((r) => r.name)]}>
           {data.perms.map((p) => <tr key={p.code}><td>{p.description}</td>
             {data.roles.map((r) => <td key={r.id}><input type="checkbox" className="size-4" aria-label={`${r.name}: ${p.description}`} checked={of(r.id).has(p.code)}
               disabled={r.code === "owner" || busy} onChange={() => toggle(r.id, p.code)} /></td>)}</tr>)}

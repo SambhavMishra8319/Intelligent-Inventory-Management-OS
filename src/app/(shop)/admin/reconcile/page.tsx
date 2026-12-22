@@ -46,7 +46,7 @@ function Rec({ s }: { s: UserSession }) {
     <>
       <Button variant="primary" busy={busy} onClick={async () => { setBusy(true); const { data, error } = await s.client.rpc("run_reconciliation", { p_shop: device.shopId }); setBusy(false);
         if (error) toast.error(friendlyError(error)); else { toast.ok(`Check finished: ${(data as { findings: number }).findings} finding(s).`); void load(); } }}>Run check now</Button>
-      <Card className="mt-3" pad={false}>{!rows ? <Loading /> : <Table head={["Kind", "Detail", "Expected", "Actual", ""]} empty={!rows.length && <Empty title="No open findings" />}>
+      <Card className="mt-3" pad={false}>{!rows ? <Loading /> : <Table all head={["Kind", "Detail", "Expected", "Actual", ""]} empty={!rows.length && <Empty title="No open findings" />}>
         {rows.map((f) => <tr key={f.id} data-testid="finding"><td><Badge tone="low">{KIND[f.kind] ?? f.kind}</Badge></td><td>{describe(f.detail)}</td><td className="num">{f.expected}</td><td className="num">{f.actual}</td>
           <td>{f.kind === "sale_line_mismatch" ? <span className="text-[13px] text-muted">Correct it with a stock count or adjustment.</span> : can("org.manage") && <div className="flex gap-1"><Input className="w-40" placeholder="Note" value={note[f.id] ?? ""} onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} aria-label="Note" />
             <Button size="sm" disabled={!note[f.id]?.trim()} onClick={async () => { const { error } = await s.client.rpc("approve_reconciliation_fix", { p_finding: f.id, p_note: note[f.id] });

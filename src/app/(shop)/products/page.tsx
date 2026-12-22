@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { FileUp, Plus } from "lucide-react";
 import { useCan } from "@/components/app";
@@ -18,7 +18,12 @@ export default function ProductsPage() {
   const [archived, setArchived] = useState(false);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const products = [...cat.products.values()].filter((p) => (archived ? !!p.archived_at : !p.archived_at) && (!catId || p.category_id === catId));
-  const rows = products.map((p) => ({ p, vs: cat.items.filter((i) => i.product.id === p.id) }))
+  const byProduct = useMemo(() => {
+    const m = new Map<string, typeof cat.items>();
+    for (const i of cat.items) { const l = m.get(i.product.id); if (l) l.push(i); else m.set(i.product.id, [i]); }
+    return m;
+  }, [cat]);
+  const rows = products.map((p) => ({ p, vs: byProduct.get(p.id) ?? [] }))
     .filter((r) => words.every((w) => r.p.name.toLowerCase().includes(w) || r.vs.some((v) => v.variant.sku.toLowerCase().includes(w) || v.barcodes.some((b) => b.includes(w)))))
     .sort((a, b) => a.p.name.localeCompare(b.p.name));
   return (

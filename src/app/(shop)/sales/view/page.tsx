@@ -43,7 +43,7 @@ function View() {
         <ul className="list-disc pl-4">{issues.map((x, i) => <li key={i}>{ISSUE[x.code] ?? x.code}</li>)}</ul>
         {issues.some((x) => x.code === "stock_shortfall") && <Link href="/stock/discrepancies" className="text-primary underline">Review discrepancies</Link>}</Notice></div>}
       <Card pad={false}>
-        <Table head={["#", "Item", "Qty", "Price", "Discount", "Tax", "Total"]}>
+        <Table all head={["#", "Item", "Qty", "Price", "Discount", "Tax", "Total"]}>
           {items.map((i) => <tr key={i.id}><td>{String(i.line_no)}</td><td>{i.name as string}<div className="text-[12px] text-muted">{i.sku as string}</div></td>
             <td className="num">{formatQty(String(i.qty))}{toUnits(String(i.qty_returned ?? 0)) > 0n && <Badge tone="low">{formatQty(String(i.qty_returned))} returned</Badge>}</td>
             <td className="num">{formatINR(i.unit_price as string)}</td><td className="num">{toUnits(String(i.discount)) ? formatINR(i.discount as string) : ""}</td>
@@ -100,7 +100,7 @@ function ReturnDialog({ sale, items, onClose }: { sale: Row; items: Row[]; onClo
   return (
     <Modal open onClose={onClose} wide title={`Return on ${sale.document_no}`} footer={<><Button onClick={onClose}>Cancel</Button>
       <Button variant="primary" busy={saving.busy} disabled={!!err} onClick={() => (can("sale.return") ? void save(null) : setAsk(true))}>Save return</Button></>}>
-      <Table head={["Item", "Can return", "Return qty", "Goes back as"]}>
+      <Table all head={["Item", "Can return", "Return qty", "Goes back as"]}>
         {items.map((i) => { const left = fromUnits(toUnits(String(i.qty)) - toUnits(String(i.qty_returned ?? 0)), 3); return (
           <tr key={i.id}><td>{i.name as string}</td><td className="num">{formatQty(left)}</td>
             <td><Input aria-label={`Return quantity ${i.name}`} className="w-20 text-right" value={qty[i.id] ?? ""} disabled={toUnits(left) <= 0n} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })} /></td>

@@ -7,6 +7,7 @@ import { Badge, Card, Empty, LinkButton, PageHeader, Stat } from "@/components/u
 import { useAlerts, todayIST } from "@/modules/alerts";
 import { useCatalog, useDiscrepancies } from "@/modules/data";
 import { formatINR, fromUnits, toUnits } from "@/lib/money";
+import { businessDate } from "@/lib/dates";
 
 export default function Dashboard() {
   const { db, actor } = useApp();
@@ -20,7 +21,7 @@ export default function Dashboard() {
     if (!db) return null;
     const all = await db.entity("sales").toArray();
     const local = (await db.outbox.where("type").equals("sale.complete").toArray()).filter((o) => o.status !== "synced" && o.envelope);
-    const todays = all.filter((s) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(s.occurred_at as string)) === today);
+    const todays = all.filter((s) => businessDate(new Date(s.occurred_at as string)) === today);
     const synced = new Set(all.map((s) => s.id));
     let total = todays.reduce((t, s) => t + toUnits(String(s.grand_total)), 0n);
     let bills = todays.length;

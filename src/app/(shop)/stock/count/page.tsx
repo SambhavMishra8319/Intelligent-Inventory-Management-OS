@@ -78,7 +78,7 @@ function Count() {
           if (batched || !lines.some((l) => l.variantId === it.variant.id && l.condition === "sellable"))
             setExtra((x) => [...x, { key: `extra:${it.variant.id}${batched ? `:${crypto.randomUUID()}` : ""}`, variantId: it.variant.id, batchId: null, condition: "sellable", expected: "0", counted: "", added: true }]);
         }} /></div>
-        <Table head={["Product", "Condition", "Expected", "Counted", "Difference"]} empty={!lines.length && <Empty title="Nothing recorded here. Add products you find." />}>
+        <Table all head={["Product", "Condition", "Expected", "Counted", "Difference"]} empty={!lines.length && <Empty title="Nothing recorded here. Add products you find." />}>
           {lines.map((l) => {
             const item = cat.byVariant.get(l.variantId);
             const c = parseQty(counted[l.key] ?? "");

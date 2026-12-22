@@ -1,5 +1,5 @@
 "use client";
-import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes,
+import { Children, forwardRef, useCallback, useEffect, useId, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes,
   type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
@@ -138,15 +138,24 @@ export function Loading({ label = "Loading" }: { label?: string }) {
   return <div className="flex items-center gap-2 p-6 text-muted" role="status"><Loader2 className="size-4 animate-spin" aria-hidden />{label}…</div>;
 }
 
-export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: ReactNode }) {
+/** Rows drawn at first and added by "Show more": thousands of rows at once make a page slow to open (PRD section 8). */
+const TABLE_ROWS = 100;
+
+/** `all`: draw every row. Needed where rows are filled in or approved, so nothing is submitted without being seen. */
+export function Table({ head, children, empty, all }: { head: ReactNode[]; children: ReactNode; empty?: ReactNode; all?: boolean }) {
+  const [limit, setLimit] = useState(TABLE_ROWS);
+  const rows = Children.toArray(children);
+  const more = all ? 0 : rows.length - limit;
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left">
         <thead><tr className="border-b border-line text-[12px] uppercase tracking-wide text-muted">
           {head.map((h, i) => <th key={i} scope="col" className="px-3 py-2 font-medium">{h}</th>)}
         </tr></thead>
-        <tbody className="[&>tr]:border-b [&>tr]:border-line [&>tr:last-child]:border-0 [&_td]:px-3 [&_td]:py-2">{children}</tbody>
+        <tbody className="[&>tr]:border-b [&>tr]:border-line [&>tr:last-child]:border-0 [&_td]:px-3 [&_td]:py-2">{more > 0 ? rows.slice(0, limit) : rows}</tbody>
       </table>
+      {more > 0 && <div className="flex items-center justify-center gap-3 border-t border-line p-2 text-[13px] text-muted" data-testid="more-rows">
+        Showing {limit} of {rows.length}. <button type="button" className="text-primary hover:underline" onClick={() => setLimit(limit + 2 * TABLE_ROWS)}>Show more</button></div>}
       {empty}
     </div>
   );

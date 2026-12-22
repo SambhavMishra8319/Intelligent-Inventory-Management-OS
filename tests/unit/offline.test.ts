@@ -238,8 +238,11 @@ describe("PIN unlock", () => {
     expect((await checkPin(db, "u1", "4826", 2000)).ok).toBe(false);          // still locked
     expect((await checkPin(db, "u1", "4826", 1000 + lockoutMs(5) + 1)).ok).toBe(true);
     await expect(setPin(db, { userId: "u2", name: "", email: "", permissions: [], enrolledAt: "" }, "1111")).rejects.toThrow();
-    const stored = await db.local_users.get("u1");
-    expect(JSON.stringify(stored)).not.toContain("4826");
+    // the hash and salt are random text that can contain any four digits by chance, so they are checked by their form
+    const { pinHash, pinSalt, ...rest } = (await db.local_users.get("u1"))!;
+    expect(JSON.stringify(rest)).not.toContain("4826");
+    expect(pinHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(atob(pinSalt)).toHaveLength(16);
   }, 30000);
 });
 

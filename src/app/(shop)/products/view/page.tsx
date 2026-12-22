@@ -68,7 +68,7 @@ function View() {
                     ? <Link className="text-primary hover:underline" href={`/stock/reservations?variant=${v.variant.id}`}>{formatQty(reserved.get(v.variant.id)!)}</Link> : formatQty(reserved.get(v.variant.id) ?? "0")}</dd></div>
                   <div><dt className="text-muted">Available to sell</dt><dd className="num font-semibold">{formatQty(available.get(v.variant.id) ?? "0")}</dd></div>
                 </dl>
-                <Table head={["Location", "Condition", "Quantity", "Reserved"]} empty={!cells.length && <p className="px-3 py-2 text-muted">No stock recorded.</p>}>
+                <Table all head={["Location", "Condition", "Quantity", "Reserved"]} empty={!cells.length && <p className="px-3 py-2 text-muted">No stock recorded.</p>}>
                   {cells.map((c) => <tr key={c.key}><td><Link href={`/locations/view?id=${c.locationId}`}><ShelfChip locationId={c.locationId} /></Link></td>
                     <td>{c.condition === "sellable" ? "Sellable" : <Badge tone="low">{c.condition}</Badge>}{c.batchId && <BatchLabel id={c.batchId} />}</td>
                     <td className="num">{formatQty(c.shown)} {toUnits(c.pending) !== 0n && <Badge tone="info">pending</Badge>}</td>
@@ -118,7 +118,7 @@ function Batches({ variantId, trackExpiry }: { variantId: string; trackExpiry: b
   });
   return (
     <div className="mt-3" data-testid="batches">
-      <Table head={["Batch", "Expiry date", ""]}>
+      <Table all head={["Batch", "Expiry date", ""]}>
         {rows.map((b) => {
           const editing = edit?.id === b.id, problem = editing ? expiryProblem(edit.date, trackExpiry) : null;
           return <tr key={b.id}><td>{b.batch_no as string}</td>
