@@ -65,6 +65,8 @@ jobs:
         run: node .github/scripts/supabase-env.mjs
       - name: Database tests
         run: npm run test:db
+      - name: Backup and restore rehearsal (erases and rebuilds the throwaway database)
+        run: bash .github/scripts/restore-rehearsal.sh
       - name: Database log on failure
         if: failure()
         run: docker logs --tail 200 "$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)" || true

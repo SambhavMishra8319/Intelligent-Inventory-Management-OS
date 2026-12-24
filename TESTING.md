@@ -39,7 +39,7 @@ Step 12 needs a test-only second device with write access.
 | INT | Kill at each step of push, pull and upload | 1b |
 | MIG | Upgrade each released schema with pending operations; fail an upgrade midway; old operations still sync; recovery screen exports | 1b, then every release |
 | REV | Retired, lost, offline-then-reconnect, unexpired token | 1b |
-| BKP | Server restore with epoch change and replay; laptop replacement; off-site dump restore | 1b (local), before go-live (real) |
+| BKP | Server restore with epoch change and replay; laptop replacement; off-site dump restore (`tests/unit/backup.test.ts`; rehearsed in CI by `.github/scripts/restore-rehearsal.sh`) | 1b (local), before go-live (real) |
 
 Ledger-level D14 logic is built and tested with stock operations in Phase 3, then end to end with billing in 5b.
 

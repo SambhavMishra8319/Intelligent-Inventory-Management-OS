@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { decrypt, differences, encrypt, expired, pack, readTables, restoreSql, unpack, type Backup } from "../../scripts/backup";
+
+const PASS = "correct horse battery";
+const dump = (users: string[], orgs = ["o1\tShop"]) => ["SET session_replication_role = replica;", "",
+  'COPY "auth"."users" ("id", "email") FROM stdin;', ...users, "\\.", "",
+  'COPY "public"."organizations" ("id", "name") FROM stdin;', ...orgs, "\\.", "", "RESET ALL;", ""].join("\n");
+const backup = (sql: string): Backup => ({ manifest: { createdAt: "2026-12-24T00:00:00.000Z", migrations: ["20261213000001"], tables: readTables(sql) }, sql });
+
+describe("backup file", () => {
+  it("round-trips, and hides the contents", () => {
+    const b = backup(dump(["u1\tदुकान@test.local"]));
+    const file = pack(b, PASS);
+    expect(file.includes("organizations")).toBe(false);
+    expect(unpack(file, PASS)).toEqual(b);
+  });
+  it("refuses a wrong passphrase, a changed byte, a cut file and other files", () => {
+    const file = encrypt(Buffer.from("data"), PASS);
+    expect(() => decrypt(file, "wrong passphrase")).toThrow("Wrong passphrase");
+    const changed = Buffer.from(file); changed[changed.length - 1] ^= 1;
+    expect(() => decrypt(changed, PASS)).toThrow("damaged");
+    expect(() => decrypt(file.subarray(0, file.length - 1), PASS)).toThrow("damaged");
+    expect(() => decrypt(Buffer.from("hello"), PASS)).toThrow("not a Smart Shop backup");
+  });
+});
+
+describe("dump contents", () => {
+  it("counts rows and ignores their order", () => {
+    const a = backup(dump(["u1\ta", "u2\tb"])), b = backup(dump(["u2\tb", "u1\ta"]));
+    expect(a.manifest.tables["auth.users"].rows).toBe(2);
+    expect(differences(a.manifest, b.manifest)).toEqual([]);
+  });
+  it("reports missing and changed rows", () => {
+    const a = backup(dump(["u1\ta", "u2\tb"])).manifest;
+    expect(differences(a, backup(dump(["u1\ta"])).manifest)).toEqual(["auth.users: 2 and 1 rows"]);
+    expect(differences(a, backup(dump(["u1\ta", "u2\tX"])).manifest)).toEqual(["auth.users: same number of rows, different contents"]);
+  });
+  it("refuses an incomplete dump", () => {
+    const sql = dump(["u1\ta"]);
+    expect(() => readTables(sql.replace("RESET ALL;", ""))).toThrow("incomplete");
+    expect(() => readTables("SET session_replication_role = replica;\nRESET ALL;\n")).toThrow("no public.organizations");
+  });
+  it("restore checks the target first and clears only the shop's own tables", () => {
+    const sql = restoreSql(backup(dump(["u1\ta"])));
+    expect(sql.indexOf("already has shops or users")).toBeLessThan(sql.indexOf("truncate"));
+    expect(sql).toContain('truncate "public"."organizations";');
+  });
+});
+
+describe("old backups", () => {
+  const name = (d: string, t = "020000") => `smart-shop-${d}T${t}Z.backup`;
+  it("keeps 30 days and 12 months, and never lists other files", () => {
+    const files = Array.from({ length: 500 }, (_, i) => name(new Date(Date.UTC(2026, 11, 24) - i * 86400000).toISOString().slice(0, 10)));
+    const gone = expired([...files, "photo.jpg", "smart-shop-notes.txt"]);
+    const kept = files.filter((f) => !gone.includes(f));
+    expect(gone.every((f) => files.includes(f))).toBe(true);
+    expect(kept.slice(0, 30)).toEqual(files.slice(0, 30));
+    expect(new Set(kept.map((f) => f.slice(11, 18))).size).toBe(12);
+    expect(kept).toHaveLength(40);   // 30 days cover December and November; 10 more months
+  });
+  it("keeps the newest of several on one day", () => {
+    expect(expired([name("2026-12-24", "010000"), name("2026-12-24", "090000")])).toEqual([name("2026-12-24", "010000")]);
+  });
+});

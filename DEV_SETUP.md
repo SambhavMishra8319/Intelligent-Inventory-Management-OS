@@ -93,7 +93,15 @@ For a hosted project: `npx supabase link --project-ref <ref>` then `npx supabase
 
 **Production (required before real sales — D17, not yet provisioned, needs your approval of Q9):**
 1. Supabase Pro with **Point-in-Time Recovery** enabled.
-2. A daily off-site dump (`supabase db dump` via a scheduled job to storage you control), kept 30 days; test-restore one monthly.
+2. A daily off-site backup with `scripts/backup.ts` (free; needs Docker running and Node 24), test-restored monthly. In PowerShell, from the project folder:
+   ```powershell
+   $env:BACKUP_PASSPHRASE = "<long passphrase, also kept on paper>"
+   $env:BACKUP_DB_URL = "<Supabase dashboard → Connect → Session pooler address>"
+   node scripts/backup.ts create "E:\shop-backups"      # USB drive or a synced folder; add --local for the local stack
+   node scripts/backup.ts verify "E:\shop-backups\<file>"
+   ```
+   The file is encrypted, read back before it counts, and older ones are thinned to the newest of each of the latest 30 days and 12 months. **Not included:** product photo files (only their database rows), Supabase project settings, the notification schedule. No daily schedule is set up yet.
+   **To restore:** create a new project, apply the same migrations (`npx supabase db push`), point `BACKUP_DB_URL` at it, run `node scripts/backup.ts restore <file>`. It refuses a database that already has shops or users, or other migrations, and loads everything or nothing. Then do step 3, turn the notification scan on again (section 5) and add the product photos again.
 3. **Server restore procedure:** restore the project (PITR or dump), then run `select rotate_epoch('<organization id>')` as the Owner. Every device sees the new epoch at its next sync, re-sends the operations it still holds (they are idempotent, so already-present ones are answered "duplicate") and re-downloads its data. Tested locally (unit "server restore (new epoch)", DB "rotating the epoch").
 4. **Laptop lost or replaced:** on the old laptop if it still works, Sync Centre → *Recovery export* (encrypted file, keep on USB). Revoke the old device in Admin → Devices ("lost" blocks it immediately). On the new laptop run setup, register, then Admin → Import with the file and passphrase; imported entries wait in Admin → Review for approval. Tested in `tests/db/recovery.test.ts`.
 5. **Rehearse** both procedures and time them before go-live.
