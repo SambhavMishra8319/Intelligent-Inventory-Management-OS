@@ -47,6 +47,16 @@ describe("dump contents", () => {
   });
 });
 
+describe("Supabase's own tables", () => {
+  const vectors = (rows: string) => dump(["u1\ta"]).replace("RESET ALL;", 'COPY "storage"."buckets_vectors" ("id") FROM stdin;\n' + rows + "\\.\n\nRESET ALL;");
+  it("skips empty ones on restore, keeps those with data and the shop's empty tables", () => {
+    expect(restoreSql(backup(vectors("")))).not.toContain("buckets_vectors");
+    expect(restoreSql(backup(vectors("v1\n")))).toContain('COPY "storage"."buckets_vectors" ("id") FROM stdin;\nv1\n');
+    expect(restoreSql(backup(dump(["u1\ta"], [])))).toContain('COPY "public"."organizations"');
+    expect(restoreSql(backup(vectors("")))).toContain('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\ta\n');
+  });
+});
+
 describe("commands", () => {
   it("shows the command's own message when it stops before reading its input", () => {
     expect(() => run(process.execPath, ["-e", "process.stderr.write('refused by the database');process.exit(3)"], "x".repeat(2e7)))

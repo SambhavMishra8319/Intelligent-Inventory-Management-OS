@@ -104,6 +104,9 @@ export function differences(a: Manifest, b: Manifest): string[] {
 /** One transaction: refuse a database in use, clear what the migrations seeded, load the data. */
 export function restoreSql(b: Backup): string {
   const own = Object.keys(b.manifest.tables).filter((t) => /^(public|app)\.\w+$/.test(t)).map((t) => `"${t.replace(".", '"."')}"`);
+  // Supabase lets nobody else write to some of its own tables (e.g. storage.buckets_vectors), not even zero rows.
+  // Empty ones need no loading; one with data stays, so a restore that cannot load it fails instead of losing it.
+  const sql = b.sql.replace(/^COPY "(?:auth|storage)"\."[^"]+" \(.*\) FROM stdin;\r?\n\\\.\r?\n/gm, "");
   return `do $guard$
 declare v text[];
 begin
@@ -118,7 +121,7 @@ end $guard$;
 SET session_replication_role = replica;
 truncate ${own.join(", ")};
 delete from storage.buckets;
-${b.sql}`;
+${sql}`;
 }
 
 // ---------------------------------------------------------------- retention
