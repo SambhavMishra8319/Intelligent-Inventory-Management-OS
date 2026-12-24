@@ -89,6 +89,7 @@ items are left unticked with a note. Recovery audit and current status by area: 
 |---|---|---|
 | Lint, types, unit; database from empty; build, browser and app-update tests | GitHub Actions, run [51127930849](https://github.com/SambhavMishra8319/Intelligent-Inventory-Management-OS/actions/runs/51127930849) on e953444 | all three jobs passed |
 | After that run (D68, long lists): unit, types, lint, build | development computer | 96 / 96; clean; clean; passes |
+| D68 included: the same three jobs | GitHub Actions, run [51133417048](https://github.com/SambhavMishra8319/Intelligent-Inventory-Management-OS/actions/runs/51133417048) on eec37c4 | all three jobs passed |
 | Speed with 2,000 products and 5,000 bills; 501 waiting operations | development computer | see TESTING.md, "Performance" |
 
 ## Verification (2026-12-15, item history, receipt, scanning, discounts, error log; migrations 22–23)
@@ -240,7 +241,7 @@ Port 3100 was used because a `next dev` server was running on 3000.
 
 ## Outstanding bugs, gaps and production blockers
 Fixed on 2026-12-22, from the browser-test failures in CI runs 49467689878 and 49565434022: screens did not open and the saved message was lost when the server could not be reached (D62; `tests/unit/navigate.test.ts`, `tests/e2e/offline-nav.spec.ts`); typing just after a new category was saved dropped the category (`tests/e2e/form-race.spec.ts`). Checked in Chromium on a production build with a seeded device; the browser suite has since passed in CI.
-Also fixed on 2026-12-22, found by trying the unverified batch and supplier-bill screens (D63): duplicate batch numbers, batch stock not lowered by an offline sale, sellable instead of damaged quantities in the batch list, silently dropped invoice, unsynced bills missing from "Owed", last cost winning over several lines (`tests/unit/batches.test.ts`; `tests/e2e/batches.spec.ts`). Expiry dates are now required for new batches of expiry-tracked products, on the device and the server, and can be corrected on the product page (D64, migration 24; unit and database tests; browser test in CI). Apply migrations 24–27 before releasing the app.
+Also fixed on 2026-12-22: an untouched product form no longer shows "Product name is required." (`tests/e2e/supplier-bills.spec.ts`). Found by trying the unverified batch and supplier-bill screens (D63): duplicate batch numbers, batch stock not lowered by an offline sale, sellable instead of damaged quantities in the batch list, silently dropped invoice, unsynced bills missing from "Owed", last cost winning over several lines (`tests/unit/batches.test.ts`; `tests/e2e/batches.spec.ts`). Expiry dates are now required for new batches of expiry-tracked products, on the device and the server, and can be corrected on the product page (D64, migration 24; unit and database tests; browser test in CI). Apply migrations 24–27 before releasing the app.
 Built on 2026-12-14 after your answer to Q14: D49 (migration 16); after your answer to Q15: D51 (migration 17). Confirmed after your answer to Q16: D53 (mixed damaged stock; no code change, new database test).
 Fixed on 2026-12-14 during stabilization, found by the new CSV browser test (each with a regression test that fails on the old code):
 - CSV import refused `0` in `min_stock`, `reorder_qty` and `opening_qty` ("is not a number"): it used the movement parser, which rejects zero. The database and the product form accept 0 ("none"). New `parseQtyOrZero` for these fields only (`tests/unit/lib.test.ts`, `tests/e2e/csv.spec.ts`).
@@ -257,6 +258,5 @@ Open (not fixed — need a decision or are new features):
 - **D49 edge, documented:** new stock received directly as damaged/expired into a pool that holds zero-value returns joins at the pool's cost; when the purchase cost is entered later, that pool is not re-valued (the shop average is).
 - **Lost reply after a completed registration** leaves an unused device (D41) — Owner retires it in Settings → Devices.
 - **Full page loads ask for the Owner's password again** on online screens (by design, D7); in-app navigation keeps it. Mention in staff training.
-- Product form shows "Product name is required." before anything is typed (minor).
 - Environment: intermittent stall of local requests to Supabase seen once; Node 22 instead of the pinned 24.
-- Blockers (unchanged): hosted Supabase with PITR and off-site dumps (Q9, paid), restore and laptop-replacement rehearsals, hosted CI, TOTP in the hosted project (D37), GST/tax-invoice confirmation (D18), counter trial and pilot, final architecture approval.
+- Blockers: hosted Supabase with PITR and off-site dumps (Q9, paid), restore and laptop-replacement rehearsals, TOTP in the hosted project (D37), GST/tax-invoice confirmation (D18), counter trial and pilot, final architecture approval.

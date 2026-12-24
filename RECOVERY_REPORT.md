@@ -31,11 +31,11 @@ Nothing has been verified on shop hardware or in production.
 | Returns and refunds | Returns, exchange as return + sale (D26) | All | Returned batch goods lost their batch | Fixed (D65); CI |
 | Suppliers and purchasing | Orders, receipts, bills, payments, returns | All | Orders refused batch products; unsynced bills missing from "Owed" | Fixed (D63, D65); CI |
 | Expenses and finance | Expenses, day summary, profit | All | — | CI |
-| Reports and analytics | Eight reports, staff activity, dashboard | All | Lists slow with thousands of rows | Faster (D68); Local until the next CI run |
+| Reports and analytics | Eight reports, staff activity, dashboard | All | Lists slow with thousands of rows | Faster (D68); CI. Speed measured Local |
 | PWA and device support | Service worker, manifest, camera scanning | All | — | CI with a fake camera; installation and real hardware not verified |
 | Notifications | In-app, scheduled scan | All | Alerts said "nothing needs attention" while loading | Fixed; CI |
 | AI features | Design only | — | Not built: needs your decision on an outside service and its cost | Not started |
-| Testing and CI | Unit, database, browser suites; CI workflow never run | All | CI had never run | Green, run 51127930849 on e953444 |
+| Testing and CI | Unit, database, browser suites; CI workflow never run | All | CI had never run | Green, latest run 51133417048 on eec37c4 |
 | Documentation | All planning and status files | All | Statuses out of date | Updated |
 
 ## Decisions that need you
