@@ -1,5 +1,8 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { decrypt, differences, encrypt, expired, pack, readTables, restoreSql, run, unpack, type Backup } from "../../scripts/backup";
+import { decrypt, differences, encrypt, expired, listPhotos, pack, readPhoto, readTables, restoreSql, run, unpack, writePhoto, type Backup } from "../../scripts/backup";
 
 const PASS = "correct horse battery";
 const dump = (users: string[], orgs = ["o1\tShop"]) => ["SET session_replication_role = replica;", "",
@@ -54,6 +57,31 @@ describe("Supabase's own tables", () => {
     expect(restoreSql(backup(vectors("v1\n")))).toContain('COPY "storage"."buckets_vectors" ("id") FROM stdin;\nv1\n');
     expect(restoreSql(backup(dump(["u1\ta"], [])))).toContain('COPY "public"."organizations"');
     expect(restoreSql(backup(vectors("")))).toContain('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\ta\n');
+  });
+});
+
+describe("photos", () => {
+  const objects = (rows: string) => dump(["u1\ta"]).replace("RESET ALL;", 'COPY "storage"."objects" ("id", "bucket_id", "name", "metadata") FROM stdin;\n' + rows + "\\.\n\nRESET ALL;");
+  const photo = { bucket: "product-images", name: "org/product/1.png" };
+  it("are listed from the backup's own database rows", () => {
+    expect(listPhotos(objects(""))).toEqual([]);
+    expect(listPhotos(objects('o1\tproduct-images\torg/product/1.png\t{"size": 3}\no2\tproduct-images\ta/b/2.jpg\t\\N\n')))
+      .toEqual([photo, { bucket: "product-images", name: "a/b/2.jpg" }]);
+    expect(() => listPhotos(dump(["u1\ta"]))).toThrow("no list of uploaded files");
+  });
+  it("round-trip exactly, and a missing or damaged one is reported", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "backup-test-"));
+    try {
+      expect(() => readPhoto(folder, photo, PASS)).toThrow("missing");
+      const bytes = Buffer.from([0, 10, 13, 255, 10, 0]);
+      writePhoto(folder, photo, "image/png", bytes, PASS);
+      expect(readPhoto(folder, photo, PASS)).toEqual({ type: "image/png", bytes });
+      const [name] = readdirSync(path.join(folder, "photos")), file = path.join(folder, "photos", name);
+      expect(name).not.toContain("product");
+      const damaged = readFileSync(file); damaged[damaged.length - 1] ^= 1;
+      writeFileSync(file, damaged);
+      expect(() => readPhoto(folder, photo, PASS)).toThrow("damaged");
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });
 

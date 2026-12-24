@@ -97,11 +97,12 @@ For a hosted project: `npx supabase link --project-ref <ref>` then `npx supabase
    ```powershell
    $env:BACKUP_PASSPHRASE = "<long passphrase, also kept on paper>"
    $env:BACKUP_DB_URL = "<Supabase dashboard → Connect → Session pooler address>"
+   $env:BACKUP_API_URL = "<project API address>"; $env:BACKUP_SECRET_KEY = "<project secret key>"   # for the photos
    node scripts/backup.ts create "E:\shop-backups"      # USB drive or a synced folder; add --local for the local stack
    node scripts/backup.ts verify "E:\shop-backups\<file>"
    ```
-   The file is encrypted, read back before it counts, and older ones are thinned to the newest of each of the latest 30 days and 12 months. **Not included:** product photo files (only their database rows), Supabase project settings, the notification schedule. No daily schedule is set up yet.
-   **To restore:** create a new project, apply the same migrations (`npx supabase db push`), point `BACKUP_DB_URL` at it, run `node scripts/backup.ts restore <file>`. It refuses a database that already has shops or users, or other migrations, and loads everything or nothing. Then do step 3, turn the notification scan on again (section 5) and add the product photos again.
+   The file is encrypted, read back before it counts, and older ones are thinned to the newest of each of the latest 30 days and 12 months. Product photos are encrypted too, saved once each in the `photos` folder beside the backups: always copy the whole folder. Keep one passphrase per folder. **Not included:** Supabase project settings, the notification schedule. No daily schedule is set up yet.
+   **To restore:** create a new project, apply the same migrations (`npx supabase db push`), point `BACKUP_DB_URL` at it, run `node scripts/backup.ts restore <file>`. It refuses a database that already has shops or users, or other migrations, and loads everything or nothing. Then point `BACKUP_API_URL` and `BACKUP_SECRET_KEY` at the new project and run `node scripts/backup.ts restore-photos <file>`, do step 3, and turn the notification scan on again (section 5).
 3. **Server restore procedure:** restore the project (PITR or dump), then run `select rotate_epoch('<organization id>')` as the Owner. Every device sees the new epoch at its next sync, re-sends the operations it still holds (they are idempotent, so already-present ones are answered "duplicate") and re-downloads its data. Tested locally (unit "server restore (new epoch)", DB "rotating the epoch").
 4. **Laptop lost or replaced:** on the old laptop if it still works, Sync Centre → *Recovery export* (encrypted file, keep on USB). Revoke the old device in Admin → Devices ("lost" blocks it immediately). On the new laptop run setup, register, then Admin → Import with the file and passphrase; imported entries wait in Admin → Review for approval. Tested in `tests/db/recovery.test.ts`.
 5. **Rehearse** both procedures and time them before go-live.

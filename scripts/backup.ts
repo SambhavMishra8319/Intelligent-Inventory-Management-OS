@@ -2,23 +2,28 @@
  * Encrypted off-site backup and restore of the shop's server database. Run with Node 24; needs Docker running.
  * Usage and the full restore procedure: DEV_SETUP.md section 6.
  *
- *   node scripts/backup.ts create  <folder> [--local]     back up, check the file, then remove old backups
- *   node scripts/backup.ts verify  <file>                 decrypt and check a backup; changes nothing
+ *   node scripts/backup.ts create  <folder> [--local] [--no-photos]   back up, check the file, then remove old backups
+ *   node scripts/backup.ts verify  <file> [--no-photos]   decrypt and check a backup and its photos; changes nothing
  *   node scripts/backup.ts compare <file> <file>          do two backups hold the same data?
  *   node scripts/backup.ts restore <file> [--local]       load into an EMPTY database built from the same migrations
+ *   node scripts/backup.ts restore-photos <file>          then upload the backup's photos; safe to repeat
  *
  * BACKUP_PASSPHRASE  required; without it a backup cannot be opened by anyone
  * BACKUP_DB_URL      the hosted database (create, restore); use --local for the local Supabase stack instead
  *
- * Contains the data of the public, app, auth and storage schemas. Does NOT contain uploaded photo files (only their
- * database rows), Supabase project settings, or the notification schedule.
+ * BACKUP_API_URL, BACKUP_SECRET_KEY   the project's API address and secret key, for the photos (create, restore-photos)
+ *
+ * Contains the data of the public, app, auth and storage schemas. Photos are kept beside the backups in "photos": each
+ * is saved once (the app never changes an uploaded photo) and shared by all backups in the folder, so copy the whole
+ * folder. Does NOT contain Supabase project settings or the notification schedule.
  */
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { createClient } from "@supabase/supabase-js";
 
 const MAGIC = Buffer.from("SSOSBK1\n");
 const SALT = 16, IV = 12, TAG = 16;
@@ -31,9 +36,16 @@ export interface Manifest { createdAt: string; migrations: string[]; tables: Rec
 export interface Backup { manifest: Manifest; sql: string }
 
 // ---------------------------------------------------------------- file format
-export function encrypt(plain: Buffer, passphrase: string): Buffer {
-  const salt = randomBytes(SALT), iv = randomBytes(IV);
-  const c = createCipheriv("aes-256-gcm", scryptSync(passphrase, salt, 32, SCRYPT), iv);
+const keys = new Map<string, Buffer>();                       // deriving a key is slow on purpose: once per salt
+function keyFor(passphrase: string, salt: Buffer): Buffer {
+  const id = salt.toString("hex") + passphrase;
+  if (!keys.has(id)) keys.set(id, scryptSync(passphrase, salt, 32, SCRYPT));
+  return keys.get(id)!;
+}
+
+export function encrypt(plain: Buffer, passphrase: string, salt: Buffer = randomBytes(SALT)): Buffer {
+  const iv = randomBytes(IV);
+  const c = createCipheriv("aes-256-gcm", keyFor(passphrase, salt), iv);
   c.setAAD(MAGIC);
   const body = Buffer.concat([c.update(plain), c.final()]);
   return Buffer.concat([MAGIC, salt, iv, c.getAuthTag(), body]);
@@ -45,7 +57,7 @@ export function decrypt(file: Buffer, passphrase: string): Buffer {
   let at = MAGIC.length;
   const take = (n: number) => file.subarray(at, (at += n));
   const salt = take(SALT), iv = take(IV), tag = take(TAG);
-  const d = createDecipheriv("aes-256-gcm", scryptSync(passphrase, salt, 32, SCRYPT), iv, { authTagLength: TAG });
+  const d = createDecipheriv("aes-256-gcm", keyFor(passphrase, salt), iv, { authTagLength: TAG });
   d.setAAD(MAGIC);
   d.setAuthTag(tag);
   try {
@@ -124,6 +136,66 @@ delete from storage.buckets;
 ${sql}`;
 }
 
+// ---------------------------------------------------------------- photos
+export interface Photo { bucket: string; name: string }
+
+/** The uploaded files the backup's database knows about. */
+export function listPhotos(sql: string): Photo[] {
+  const m = /^COPY "storage"\."objects" \((.*)\) FROM stdin;\r?\n([\s\S]*?)^\\\.\r?$/m.exec(sql);
+  if (!m) throw new Error("The backup has no list of uploaded files.");
+  const columns = m[1].split(", ").map((c) => c.replaceAll('"', ""));
+  const bucket = columns.indexOf("bucket_id"), name = columns.indexOf("name");
+  if (bucket < 0 || name < 0) throw new Error("Unexpected list of uploaded files.");
+  return m[2].split("\n").filter(Boolean).map((l) => l.split("\t")).map((r) => ({ bucket: r[bucket], name: r[name] }));
+}
+
+const photoFile = (folder: string, p: Photo) =>
+  path.join(folder, "photos", createHash("sha256").update(`${p.bucket}/${p.name}`).digest("hex") + ".photo");
+
+export function writePhoto(folder: string, p: Photo, type: string, bytes: Buffer, passphrase: string, salt?: Buffer) {
+  mkdirSync(path.join(folder, "photos"), { recursive: true });
+  const file = photoFile(folder, p);
+  writeFileSync(file + ".part", encrypt(Buffer.concat([Buffer.from(JSON.stringify({ ...p, type }) + "\n"), bytes]), passphrase, salt), { mode: 0o600 });
+  renameSync(file + ".part", file);
+}
+
+export function readPhoto(folder: string, p: Photo, passphrase: string): { type: string; bytes: Buffer } {
+  const file = photoFile(folder, p);
+  if (!existsSync(file)) throw new Error(`Photo missing from the backup: ${p.name}`);
+  const plain = decrypt(readFileSync(file), passphrase);
+  const nl = plain.indexOf("\n");
+  const head = JSON.parse(plain.subarray(0, nl).toString("utf8")) as Photo & { type: string };
+  if (head.bucket !== p.bucket || head.name !== p.name) throw new Error(`Photo file mixed up: ${p.name}`);
+  return { type: head.type, bytes: plain.subarray(nl + 1) };
+}
+
+function storage() {
+  const url = process.env.BACKUP_API_URL, key = process.env.BACKUP_SECRET_KEY;
+  if (!url || !key) throw new Error("Set BACKUP_API_URL and BACKUP_SECRET_KEY for the photos (create also accepts --no-photos).");
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).storage;
+}
+
+/** Runs the work for every photo; one failure does not stop the others, but the command still fails at the end. */
+async function eachPhoto(photos: Photo[], work: (p: Photo) => Promise<void> | void) {
+  const failed: string[] = [];
+  for (const p of photos) try { await work(p); } catch (e) { failed.push(`${p.name}: ${(e as Error).message}`); }
+  if (failed.length) throw new Error(`${failed.length} of ${photos.length} photos FAILED:\n  ${failed.slice(0, 20).join("\n  ")}`);
+}
+
+async function savePhotos(folder: string, photos: Photo[], passphrase: string, from: ReturnType<typeof storage>) {
+  const salt = randomBytes(SALT);
+  let added = 0;
+  await eachPhoto(photos, async (p) => {
+    try { readPhoto(folder, p, passphrase); return; } catch { /* not saved yet, or damaged on the drive: fetch it */ }
+    const { data, error } = await from.from(p.bucket).download(p.name);
+    if (error) throw error;
+    writePhoto(folder, p, data.type, Buffer.from(await data.arrayBuffer()), passphrase, salt);
+    readPhoto(folder, p, passphrase);
+    added++;
+  });
+  console.log(`Photos: ${photos.length} in this backup, ${added} newly saved.`);
+}
+
 // ---------------------------------------------------------------- retention
 /** Old backups to remove: keeps the newest file of each of the latest 30 days and 12 months; ignores other files. */
 export function expired(files: string[], days = 30, months = 12): string[] {
@@ -169,7 +241,12 @@ function psql(local: boolean, sql: string): string {
   return run("docker", ["run", "--rm", "-i", "-e", "BACKUP_DB_URL", "postgres:17-alpine", "sh", "-c", `exec psql "$BACKUP_DB_URL" ${flags.join(" ")}`], sql, { BACKUP_DB_URL: databaseUrl() });
 }
 
-function create(folder: string, local: boolean, passphrase: string) {
+async function create(folder: string, local: boolean, photos: boolean, passphrase: string) {
+  const from = photos ? storage() : null;
+  const last = existsSync(folder) ? readdirSync(folder).filter((f) => FILE_NAME.test(f)).sort().pop() : undefined;
+  if (last) try { decrypt(readFileSync(path.join(folder, last)), passphrase); } catch {
+    throw new Error(`The passphrase does not open the last backup here (${last}), or that file is damaged. Use the same passphrase, or a new folder.`);
+  }
   const migrations = psql(local, "select version from supabase_migrations.schema_migrations order by version;").trim().split(/\s+/);
   const sql = run(process.execPath, ["node_modules/supabase/dist/supabase.js", "db", "dump", ...(local ? ["--local"] : ["--db-url", databaseUrl()]),
     "--data-only", "--use-copy", "--schema", SCHEMAS]);
@@ -181,6 +258,8 @@ function create(folder: string, local: boolean, passphrase: string) {
   unpack(readFileSync(file + ".part"), passphrase);           // read back before it counts as a backup
   renameSync(file + ".part", file);
   describe(file, backup.manifest);
+  if (from) await savePhotos(folder, listPhotos(sql), passphrase, from);
+  else console.log("Photos were NOT backed up (--no-photos).");
   for (const old of expired(readdirSync(folder))) { unlinkSync(path.join(folder, old)); console.log(`Removed old backup ${old}`); }
 }
 
@@ -189,26 +268,43 @@ function describe(file: string, m: Manifest) {
   console.log(`${file}: good. Made ${m.createdAt}; ${Object.keys(m.tables).length} tables, ${rows} rows, ${m.migrations.length} migrations.`);
 }
 
-function main(argv: string[]) {
+async function main(argv: string[]) {
   const local = argv.includes("--local");
-  const [command, first, second] = argv.filter((a) => a !== "--local");
+  const photos = !argv.includes("--no-photos");
+  const [command, first, second] = argv.filter((a) => a !== "--local" && a !== "--no-photos");
   const passphrase = process.env.BACKUP_PASSPHRASE ?? "";
-  if (!first || !["create", "verify", "compare", "restore"].includes(command) || (command === "compare" && !second)) {
-    throw new Error("Usage: node scripts/backup.ts create <folder> | verify <file> | compare <file> <file> | restore <file>   [--local]");
+  if (!first || !["create", "verify", "compare", "restore", "restore-photos"].includes(command) || (command === "compare" && !second)) {
+    throw new Error("Usage: node scripts/backup.ts create <folder> | verify <file> | compare <file> <file> | restore <file> | restore-photos <file>   [--local] [--no-photos]");
   }
   if (passphrase.length < 12) throw new Error("Set BACKUP_PASSPHRASE (at least 12 characters). Keep a copy somewhere safe: a backup cannot be opened without it.");
-  if (command === "create") return create(first, local, passphrase);
+  if (command === "create") return create(first, local, photos, passphrase);
   const backup = unpack(readFileSync(first), passphrase);
-  if (command === "verify") return describe(first, backup.manifest);
+  const folder = path.dirname(first);
+  if (command === "verify") {
+    describe(first, backup.manifest);
+    if (!photos) return console.log("Photos were not checked (--no-photos).");
+    const list = listPhotos(backup.sql);
+    await eachPhoto(list, (p) => void readPhoto(folder, p, passphrase));
+    return console.log(`Photos: all ${list.length} are there and readable.`);
+  }
+  if (command === "restore-photos") {
+    const to = storage(), list = listPhotos(backup.sql);
+    await eachPhoto(list, async (p) => {
+      const { type, bytes } = readPhoto(folder, p, passphrase);
+      const { error } = await to.from(p.bucket).upload(p.name, bytes, { contentType: type, upsert: true });
+      if (error) throw error;
+    });
+    return console.log(`Photos: ${list.length} restored.`);
+  }
   if (command === "compare") {
     const diff = differences(backup.manifest, unpack(readFileSync(second), passphrase).manifest);
     if (diff.length) throw new Error(`The backups differ:\n  ${diff.join("\n  ")}`);
     return console.log(`Same data in all ${Object.keys(backup.manifest.tables).length} tables.`);
   }
   psql(local, restoreSql(backup));
-  console.log("Restored. Next: follow the steps after a restore in DEV_SETUP.md section 6 before devices connect.");
+  console.log("Database restored. Next: restore-photos, then follow the steps after a restore in DEV_SETUP.md section 6 before devices connect.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { main(process.argv.slice(2)); } catch (e) { console.error((e as Error).message); process.exitCode = 1; }
+  main(process.argv.slice(2)).catch((e) => { console.error((e as Error).message); process.exitCode = 1; });
 }
