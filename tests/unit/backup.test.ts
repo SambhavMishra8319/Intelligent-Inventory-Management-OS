@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decrypt, differences, encrypt, expired, pack, readTables, restoreSql, unpack, type Backup } from "../../scripts/backup";
+import { decrypt, differences, encrypt, expired, pack, readTables, restoreSql, run, unpack, type Backup } from "../../scripts/backup";
 
 const PASS = "correct horse battery";
 const dump = (users: string[], orgs = ["o1\tShop"]) => ["SET session_replication_role = replica;", "",
@@ -44,6 +44,16 @@ describe("dump contents", () => {
     const sql = restoreSql(backup(dump(["u1\ta"])));
     expect(sql.indexOf("already has shops or users")).toBeLessThan(sql.indexOf("truncate"));
     expect(sql).toContain('truncate "public"."organizations";');
+  });
+});
+
+describe("commands", () => {
+  it("shows the command's own message when it stops before reading its input", () => {
+    expect(() => run(process.execPath, ["-e", "process.stderr.write('refused by the database');process.exit(3)"], "x".repeat(2e7)))
+      .toThrow("refused by the database");
+  });
+  it("says when a command does not exist", () => {
+    expect(() => run("no-such-command-here", [])).toThrow("could not run");
   });
 });
 

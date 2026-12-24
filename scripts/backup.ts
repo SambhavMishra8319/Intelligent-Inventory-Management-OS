@@ -139,9 +139,10 @@ export function expired(files: string[], days = 30, months = 12): string[] {
 }
 
 // ---------------------------------------------------------------- commands
-function run(cmd: string, args: string[], input?: string, env?: Record<string, string>): string {
+export function run(cmd: string, args: string[], input?: string, env?: Record<string, string>): string {
   const r = spawnSync(cmd, args, { input, encoding: "utf8", maxBuffer: MAX_OUTPUT, env: { ...process.env, ...env } });
-  if (r.error) throw new Error(`${cmd} could not run: ${r.error.message}`);
+  // A command that stops early (a refused restore) also breaks the input pipe: its own message matters more than that.
+  if (r.error && !r.status) throw new Error(`${cmd} could not run: ${r.error.message}`);
   if (r.status !== 0) {
     const url = process.env.BACKUP_DB_URL;
     const message = url ? r.stderr.replaceAll(url, "<database>") : r.stderr;
